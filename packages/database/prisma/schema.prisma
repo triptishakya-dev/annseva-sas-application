@@ -1,0 +1,389 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum RoleName {
+  USER
+  ORGANISER
+  ADMIN
+}
+
+enum VerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum EventStatus {
+  DRAFT
+  PUBLISHED
+  CANCELLED
+  COMPLETED
+}
+
+enum Availability {
+  AVAILABLE
+  LIMITED
+  FINISHED
+  COMPLETED
+}
+
+enum Diet {
+  VEGETARIAN
+  VEGAN
+  NON_VEGETARIAN
+}
+
+enum ReportStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+enum NotificationType {
+  NEARBY_EVENT
+  AVAILABILITY_CHANGED
+  EVENT_CANCELLED
+  TIMING_CHANGED
+  VERIFICATION_APPROVED
+  REPORT_UPDATED
+}
+
+model User {
+  id                    String                    @id @default(uuid()) @db.Uuid
+  email                 String                    @unique @db.VarChar(254)
+  passwordHash          String?
+  status                AccountStatus             @default(ACTIVE)
+  emailVerifiedAt       DateTime?                 @db.Timestamptz(3)
+  createdAt             DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime                  @updatedAt @db.Timestamptz(3)
+  profile               UserProfile?
+  roles                 UserRole[]
+  organiser             OrganiserProfile?
+  favourites            EventFavourite[]
+  visitorReports        EventVisitorReport[]
+  reports               EventReport[]             @relation("Reporter")
+  moderatedReports      EventReport[]             @relation("Moderator")
+  reviewedVerifications OrganiserVerification[]   @relation("Reviewer")
+  availabilityUpdates   EventAvailabilityUpdate[]
+  notifications         Notification[]
+  preferences           NotificationPreference?
+  devices               DeviceToken[]
+  auditLogs             AdminAuditLog[]
+  refreshTokens         RefreshToken[]
+
+  @@map("users")
+}
+
+model UserProfile {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @unique @db.Uuid
+  displayName String   @db.VarChar(100)
+  phone       String?  @db.VarChar(30)
+  city        String?  @db.VarChar(100)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_profiles")
+}
+
+model Role {
+  id    String     @id @default(uuid()) @db.Uuid
+  name  RoleName   @unique
+  users UserRole[]
+
+  @@map("roles")
+}
+
+model UserRole {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  roleId    String   @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, roleId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+model OrganiserProfile {
+  id               String                  @id @default(uuid()) @db.Uuid
+  userId           String                  @unique @db.Uuid
+  organisationName String                  @db.VarChar(160)
+  description      String?
+  verifiedAt       DateTime?               @db.Timestamptz(3)
+  createdAt        DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime                @updatedAt @db.Timestamptz(3)
+  user             User                    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  verifications    OrganiserVerification[]
+  events           Event[]
+
+  @@map("organiser_profiles")
+}
+
+model OrganiserVerification {
+  id           String             @id @default(uuid()) @db.Uuid
+  organiserId  String             @db.Uuid
+  status       VerificationStatus @default(PENDING)
+  evidenceKey  String
+  reviewedById String?            @db.Uuid
+  reviewedAt   DateTime?          @db.Timestamptz(3)
+  reviewNote   String?
+  createdAt    DateTime           @default(now()) @db.Timestamptz(3)
+  organiser    OrganiserProfile   @relation(fields: [organiserId], references: [id], onDelete: Restrict)
+  reviewer     User?              @relation("Reviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt])
+  @@index([organiserId])
+  @@map("organiser_verifications")
+}
+
+model EventCategory {
+  id     String  @id @default(uuid()) @db.Uuid
+  slug   String  @unique @db.VarChar(80)
+  name   String  @db.VarChar(100)
+  events Event[]
+
+  @@map("event_categories")
+}
+
+model Event {
+  id                    String                               @id @default(uuid()) @db.Uuid
+  organiserId           String                               @db.Uuid
+  categoryId            String                               @db.Uuid
+  title                 String                               @db.VarChar(180)
+  description           String
+  address               String
+  city                  String                               @db.VarChar(100)
+  state                 String                               @db.VarChar(100)
+  postalCode            String                               @db.VarChar(12)
+  location              Unsupported("geography(Point,4326)")
+  startsAt              DateTime                             @db.Timestamptz(3)
+  endsAt                DateTime                             @db.Timestamptz(3)
+  timezone              String                               @default("Asia/Kolkata") @db.VarChar(64)
+  diet                  Diet                                 @default(VEGETARIAN)
+  estimatedServings     Int
+  remainingServings     Int
+  availability          Availability                         @default(AVAILABLE)
+  availabilityUpdatedAt DateTime?                            @db.Timestamptz(3)
+  status                EventStatus                          @default(DRAFT)
+  verificationStatus    VerificationStatus                   @default(PENDING)
+  contactPhone          String?                              @db.VarChar(30)
+  isDemo                Boolean                              @default(false)
+  createdAt             DateTime                             @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime                             @updatedAt @db.Timestamptz(3)
+  organiser             OrganiserProfile                     @relation(fields: [organiserId], references: [id], onDelete: Restrict)
+  category              EventCategory                        @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  foodItems             EventFoodItem[]
+  images                EventImage[]
+  availabilityUpdates   EventAvailabilityUpdate[]
+  visitorReports        EventVisitorReport[]
+  favourites            EventFavourite[]
+  views                 EventView[]
+  reports               EventReport[]
+  notifications         Notification[]
+
+  @@index([status, startsAt, endsAt])
+  @@index([organiserId, status])
+  @@index([categoryId])
+  @@index([city])
+  @@map("events")
+}
+
+model FoodItem {
+  id     String          @id @default(uuid()) @db.Uuid
+  name   String          @unique @db.VarChar(100)
+  diet   Diet            @default(VEGETARIAN)
+  events EventFoodItem[]
+
+  @@map("food_items")
+}
+
+model EventFoodItem {
+  id         String   @id @default(uuid()) @db.Uuid
+  eventId    String   @db.Uuid
+  foodItemId String   @db.Uuid
+  notes      String?
+  event      Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  foodItem   FoodItem @relation(fields: [foodItemId], references: [id], onDelete: Restrict)
+
+  @@unique([eventId, foodItemId])
+  @@index([foodItemId])
+  @@map("event_food_items")
+}
+
+model EventImage {
+  id         String   @id @default(uuid()) @db.Uuid
+  eventId    String   @db.Uuid
+  storageKey String   @unique
+  altText    String   @db.VarChar(240)
+  mimeType   String   @db.VarChar(40)
+  sizeBytes  Int
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  event      Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId, sortOrder])
+  @@map("event_images")
+}
+
+model EventAvailabilityUpdate {
+  id                String       @id @default(uuid()) @db.Uuid
+  eventId           String       @db.Uuid
+  actorId           String       @db.Uuid
+  availability      Availability
+  remainingServings Int
+  createdAt         DateTime     @default(now()) @db.Timestamptz(3)
+  event             Event        @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  actor             User         @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([eventId, createdAt])
+  @@index([actorId])
+  @@map("event_availability_updates")
+}
+
+model EventVisitorReport {
+  id           String       @id @default(uuid()) @db.Uuid
+  eventId      String       @db.Uuid
+  userId       String       @db.Uuid
+  availability Availability
+  createdAt    DateTime     @default(now()) @db.Timestamptz(3)
+  event        Event        @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([eventId, createdAt])
+  @@index([userId, createdAt])
+  @@map("event_visitor_reports")
+}
+
+model EventFavourite {
+  id        String   @id @default(uuid()) @db.Uuid
+  eventId   String   @db.Uuid
+  userId    String   @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, eventId])
+  @@index([eventId])
+  @@map("event_favourites")
+}
+
+model EventView {
+  id         String   @id @default(uuid()) @db.Uuid
+  eventId    String   @db.Uuid
+  viewerHash String   @db.VarChar(64)
+  day        DateTime @db.Date
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  event      Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, viewerHash, day])
+  @@map("event_views")
+}
+
+model EventReport {
+  id            String       @id @default(uuid()) @db.Uuid
+  eventId       String       @db.Uuid
+  reporterId    String       @db.Uuid
+  reason        String       @db.VarChar(1000)
+  status        ReportStatus @default(OPEN)
+  moderatedById String?      @db.Uuid
+  resolution    String?
+  resolvedAt    DateTime?    @db.Timestamptz(3)
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  event         Event        @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  reporter      User         @relation("Reporter", fields: [reporterId], references: [id], onDelete: Restrict)
+  moderator     User?        @relation("Moderator", fields: [moderatedById], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt])
+  @@index([eventId])
+  @@index([reporterId])
+  @@index([moderatedById])
+  @@map("event_reports")
+}
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @db.Uuid
+  eventId   String?          @db.Uuid
+  type      NotificationType
+  title     String           @db.VarChar(180)
+  body      String
+  readAt    DateTime?        @db.Timestamptz(3)
+  createdAt DateTime         @default(now()) @db.Timestamptz(3)
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event     Event?           @relation(fields: [eventId], references: [id], onDelete: SetNull)
+
+  @@index([userId, readAt, createdAt])
+  @@index([eventId])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  id                  String   @id @default(uuid()) @db.Uuid
+  userId              String   @unique @db.Uuid
+  inApp               Boolean  @default(true)
+  email               Boolean  @default(false)
+  nearbyEvents        Boolean  @default(false)
+  availabilityChanges Boolean  @default(true)
+  city                String?  @db.VarChar(100)
+  updatedAt           DateTime @updatedAt @db.Timestamptz(3)
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+model DeviceToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  token     String   @unique
+  platform  String   @db.VarChar(30)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("device_tokens")
+}
+
+model AdminAuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String   @db.Uuid
+  action     String   @db.VarChar(100)
+  entityType String   @db.VarChar(80)
+  entityId   String   @db.Uuid
+  metadata   Json     @default("{}")
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  actor      User     @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([entityType, entityId])
+  @@index([actorId, createdAt])
+  @@map("admin_audit_logs")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique @db.VarChar(64)
+  familyId  String    @db.Uuid
+  expiresAt DateTime  @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, familyId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
