@@ -1,0 +1,71 @@
+import express, { type ErrorRequestHandler } from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import { rateLimit } from 'express-rate-limit';
+import { randomUUID } from 'node:crypto';
+import type { Health } from '@annaconnect/shared';
+
+export function createApp(options: {
+  origin: string;
+  health: () => Promise<Health>;
+}) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(helmet());
+  app.use(cors({ origin: options.origin, credentials: true }));
+  app.use((_req, res, next) => {
+    res.locals.requestId = randomUUID();
+    res.setHeader('X-Request-Id', res.locals.requestId);
+    next();
+  });
+  app.use(
+    rateLimit({
+      windowMs: 60_000,
+      limit: 120,
+      standardHeaders: 'draft-8',
+      legacyHeaders: false,
+      handler: (_req, res) =>
+        res.status(429).json({
+          error: { code: 'RATE_LIMITED', message: 'Please try again later.' },
+          requestId: res.locals.requestId,
+        }),
+    }),
+  );
+  app.use(express.json({ limit: '64kb' }));
+  app.get('/api/v1/health/live', (_req, res) =>
+    res.json({ data: { status: 'ok' }, requestId: res.locals.requestId }),
+  );
+  app.get('/api/v1/health/ready', async (_req, res) => {
+    const health = await options.health();
+    res
+      .status(health.status === 'ok' ? 200 : 503)
+      .json({ data: health, requestId: res.locals.requestId });
+  });
+  app.use((_req, res) =>
+    res.status(404).json({
+      error: { code: 'NOT_FOUND', message: 'Route not found.' },
+      requestId: res.locals.requestId,
+    }),
+  );
+  const errors: ErrorRequestHandler = (error, _req, res, _next) => {
+    void _next; // Express requires four parameters to recognise an error handler.
+    const status =
+      error?.type === 'entity.too.large'
+        ? 413
+        : error instanceof SyntaxError
+          ? 400
+          : 500;
+    res.status(status).json({
+      error: {
+        code: status === 500 ? 'INTERNAL_ERROR' : 'INVALID_REQUEST',
+        message:
+          status === 500
+            ? 'An unexpected error occurred.'
+            : 'Invalid request body.',
+      },
+      requestId: res.locals.requestId,
+    });
+  };
+  app.use(errors);
+  return app;
+}
