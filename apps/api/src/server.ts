@@ -1,9 +1,25 @@
 import { createApp } from './app';
 import { parseEnv } from './config/env';
+import { createAuthService } from './services/auth';
+import { createPrismaAuthStore } from './services/auth-store';
 import { createDependencies } from './services/health';
+
 const env = parseEnv(process.env);
 const dependencies = createDependencies(env);
-const app = createApp({ origin: env.WEB_ORIGIN, health: dependencies.health });
+const authService = createAuthService({
+  store: createPrismaAuthStore(),
+  jwtSecret: env.JWT_ACCESS_SECRET,
+  accessTokenTtlSeconds: env.ACCESS_TOKEN_TTL_SECONDS,
+  refreshTokenTtlDays: env.REFRESH_TOKEN_TTL_DAYS,
+});
+const app = createApp({
+  origin: env.WEB_ORIGIN,
+  health: dependencies.health,
+  auth: {
+    service: authService,
+    jwtSecret: env.JWT_ACCESS_SECRET,
+  },
+});
 const server = app.listen(env.PORT, '0.0.0.0', () =>
   console.info(`AnnaConnect API listening on port ${env.PORT}`),
 );
