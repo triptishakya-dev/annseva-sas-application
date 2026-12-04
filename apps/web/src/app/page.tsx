@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { AuthNav } from '@/components/auth-nav';
 import { ServiceHealth } from '@/components/service-health';
 export default function Home() {
   return (
@@ -13,9 +14,8 @@ export default function Home() {
         <nav aria-label="Main navigation">
           <a href="#mission">Our mission</a>
           <a href="#foundation">Project status</a>
-          <a href="/api-status" className="nav-cta">
-            Service health <span aria-hidden="true">↗</span>
-          </a>
+          <Link href="/api-status">Service health</Link>
+          <AuthNav />
         </nav>
       </header>
       <main>
