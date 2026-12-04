@@ -515,3 +515,124 @@ footer > span {
     margin-left: 10px;
   }
 }
+
+.auth-nav-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 20px;
+}
+.auth-nav-placeholder {
+  color: var(--muted);
+}
+.auth-page {
+  max-width: 720px;
+  padding: 64px 6%;
+}
+.auth-lead {
+  color: var(--muted);
+  margin: 0 0 28px;
+}
+.auth-card {
+  background: white;
+  border: 1px solid #e4e4d8;
+  border-radius: 16px;
+  padding: 28px;
+  display: grid;
+  gap: 18px;
+}
+.auth-fields {
+  display: grid;
+  gap: 14px;
+}
+.auth-fields label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.auth-fields input,
+.auth-fields select {
+  width: 100%;
+  padding: 11px 14px;
+  border: 1px solid #cfd4c7;
+  border-radius: 8px;
+  background: var(--cream);
+  color: var(--ink);
+  font: inherit;
+}
+.auth-error {
+  margin: 0;
+  color: #a6341b;
+  background: #fdeee9;
+  border: 1px solid #f5c6b8;
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 14px;
+}
+.auth-submit {
+  display: inline-block;
+  text-align: center;
+  border: none;
+  background: var(--orange);
+  color: white;
+  padding: 13px 22px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+.auth-submit:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+.auth-switch {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.auth-switch a {
+  color: var(--orange);
+  font-weight: 600;
+}
+.account-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.account-header h2 {
+  margin: 8px 0 0;
+}
+.account-meta {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+.account-meta div {
+  display: grid;
+  gap: 4px;
+  padding-top: 10px;
+  border-top: 1px solid #efefe6;
+}
+.account-meta dt {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--muted);
+}
+.account-meta dd {
+  margin: 0;
+  font-weight: 600;
+}
+.role-list {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.role-badge {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #f2ece4;
+  color: var(--ink);
+  font-size: 12px;
+}
