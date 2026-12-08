@@ -1,0 +1,470 @@
+import { randomUUID } from 'node:crypto';
+import {
+  ALLOWED_EVENT_IMAGE_MIME_TYPES,
+  MAX_EVENT_IMAGE_BYTES,
+  MAX_EVENT_IMAGES,
+  type CreateEventInput,
+  type EventCategory,
+  type EventImage,
+  type EventRecord,
+  type RoleName,
+  type UpdateEventInput,
+} from '@annaconnect/shared';
+import { AppError } from '../errors';
+import type {
+  EventStore,
+  StoredEventImage,
+  StoredEventRecord,
+} from './event-store';
+import {
+  detectImageMimeType,
+  extensionForImageMime,
+  type StorageService,
+} from './storage';
+
+export class EventError extends AppError {}
+
+export type EventActor = {
+  userId: string;
+  roles: RoleName[];
+};
+
+function toPublicImage(img: StoredEventImage): EventImage {
+  return {
+    id: img.id,
+    altText: img.altText,
+    mimeType: img.mimeType,
+    sizeBytes: img.sizeBytes,
+    sortOrder: img.sortOrder,
+    url: img.url,
+  };
+}
+
+function toPublicEvent(event: StoredEventRecord): EventRecord {
+  const { organiserUserId: _ignored, images, ...rest } = event;
+  void _ignored;
+  return {
+    ...rest,
+    images: images.map(toPublicImage),
+  };
+}
+
+function computeAvailability(
+  remainingServings: number,
+  estimatedServings: number,
+): 'AVAILABLE' | 'LIMITED' | 'FINISHED' {
+  if (remainingServings <= 0) return 'FINISHED';
+  if (remainingServings <= Math.max(1, Math.floor(estimatedServings * 0.2))) {
+    return 'LIMITED';
+  }
+  return 'AVAILABLE';
+}
+
+function canManageEvent(event: StoredEventRecord, actor: EventActor): boolean {
+  return (
+    event.organiserUserId === actor.userId || actor.roles.includes('ADMIN')
+  );
+}
+
+export type EventService = ReturnType<typeof createEventService>;
+
+/** Create event lifecycle, menu, and private S3 image service. */
+export function createEventService(options: {
+  store: EventStore;
+  storage: StorageService;
+}) {
+  async function findOwnedEvent(
+    eventId: string,
+    actor: EventActor,
+    allowLocked = false,
+  ): Promise<StoredEventRecord> {
+    const event = await options.store.findEventById(eventId);
+    if (!event) {
+      throw new EventError(404, 'EVENT_NOT_FOUND', 'Event not found.');
+    }
+    if (!canManageEvent(event, actor)) {
+      throw new EventError(
+        403,
+        'FORBIDDEN',
+        'You do not have permission to manage this event.',
+      );
+    }
+    if (
+      !allowLocked &&
+      (event.status === 'CANCELLED' || event.status === 'COMPLETED')
+    ) {
+      throw new EventError(
+        409,
+        'EVENT_LOCKED',
+        `Cannot modify an event with status ${event.status}.`,
+      );
+    }
+    return event;
+  }
+
+  async function listCategories(): Promise<EventCategory[]> {
+    return options.store.listCategories();
+  }
+
+  async function createEvent(
+    actor: EventActor,
+    input: CreateEventInput,
+  ): Promise<EventRecord> {
+    const organiser = await options.store.findOrganiserByUserId(actor.userId);
+    if (!organiser) {
+      throw new EventError(
+        403,
+        'ORGANISER_REQUIRED',
+        'An organiser profile is required to create events.',
+      );
+    }
+
+    const category = await options.store.findCategoryBySlug(input.categorySlug);
+    if (!category) {
+      throw new EventError(
+        400,
+        'INVALID_CATEGORY',
+        'Selected event category does not exist.',
+      );
+    }
+
+    const remainingServings =
+      input.remainingServings ?? input.estimatedServings;
+    const now = new Date();
+    const created = await options.store.createEvent({
+      organiserId: organiser.id,
+      categoryId: category.id,
+      title: input.title,
+      description: input.description,
+      address: input.address,
+      city: input.city,
+      state: input.state,
+      postalCode: input.postalCode,
+      latitude: input.latitude,
+      longitude: input.longitude,
+      startsAt: new Date(input.startsAt),
+      endsAt: new Date(input.endsAt),
+      timezone: input.timezone,
+      diet: input.diet,
+      estimatedServings: input.estimatedServings,
+      remainingServings,
+      availability: computeAvailability(
+        remainingServings,
+        input.estimatedServings,
+      ),
+      availabilityUpdatedAt: now,
+      status: input.publishNow ? 'PUBLISHED' : 'DRAFT',
+      contactPhone: input.contactPhone ?? null,
+      foodItems: input.foodItems,
+    });
+
+    return toPublicEvent(created);
+  }
+
+  async function listMyEvents(actor: EventActor): Promise<EventRecord[]> {
+    const events = await options.store.listEventsByOrganiserUserId(actor.userId);
+    return events.map(toPublicEvent);
+  }
+
+  async function getEvent(
+    eventId: string,
+    actor?: EventActor,
+  ): Promise<EventRecord> {
+    const event = await options.store.findEventById(eventId);
+    if (!event) {
+      throw new EventError(404, 'EVENT_NOT_FOUND', 'Event not found.');
+    }
+    const isPublic =
+      event.status === 'PUBLISHED' || event.status === 'COMPLETED';
+    if (!isPublic && (!actor || !canManageEvent(event, actor))) {
+      throw new EventError(404, 'EVENT_NOT_FOUND', 'Event not found.');
+    }
+    return toPublicEvent(event);
+  }
+
+  async function updateEvent(
+    eventId: string,
+    actor: EventActor,
+    input: UpdateEventInput,
+  ): Promise<EventRecord> {
+    const existing = await findOwnedEvent(eventId, actor);
+
+    const hasLat = input.latitude !== undefined;
+    const hasLon = input.longitude !== undefined;
+    if (hasLat !== hasLon) {
+      throw new EventError(
+        400,
+        'VALIDATION_ERROR',
+        'Latitude and longitude must be updated together.',
+      );
+    }
+
+    let categoryId: string | undefined;
+    if (input.categorySlug !== undefined) {
+      const category = await options.store.findCategoryBySlug(
+        input.categorySlug,
+      );
+      if (!category) {
+        throw new EventError(
+          400,
+          'INVALID_CATEGORY',
+          'Selected event category does not exist.',
+        );
+      }
+      categoryId = category.id;
+    }
+
+    const nextStartsAt = input.startsAt
+      ? new Date(input.startsAt)
+      : new Date(existing.startsAt);
+    const nextEndsAt = input.endsAt
+      ? new Date(input.endsAt)
+      : new Date(existing.endsAt);
+    if (nextEndsAt.getTime() <= nextStartsAt.getTime()) {
+      throw new EventError(
+        400,
+        'VALIDATION_ERROR',
+        'End time must be after start time.',
+      );
+    }
+
+    const nextEstimated =
+      input.estimatedServings ?? existing.estimatedServings;
+    const nextRemaining =
+      input.remainingServings ?? existing.remainingServings;
+    if (nextRemaining > nextEstimated) {
+      throw new EventError(
+        400,
+        'VALIDATION_ERROR',
+        'Remaining servings cannot exceed estimated servings.',
+      );
+    }
+
+    const servingsChanged =
+      input.estimatedServings !== undefined ||
+      input.remainingServings !== undefined;
+
+    const updated = await options.store.updateEvent(eventId, {
+      ...(categoryId ? { categoryId } : {}),
+      ...(input.title !== undefined ? { title: input.title } : {}),
+      ...(input.description !== undefined
+        ? { description: input.description }
+        : {}),
+      ...(input.address !== undefined ? { address: input.address } : {}),
+      ...(input.city !== undefined ? { city: input.city } : {}),
+      ...(input.state !== undefined ? { state: input.state } : {}),
+      ...(input.postalCode !== undefined
+        ? { postalCode: input.postalCode }
+        : {}),
+      ...(hasLat && hasLon
+        ? { latitude: input.latitude, longitude: input.longitude }
+        : {}),
+      ...(input.startsAt !== undefined ? { startsAt: nextStartsAt } : {}),
+      ...(input.endsAt !== undefined ? { endsAt: nextEndsAt } : {}),
+      ...(input.timezone !== undefined ? { timezone: input.timezone } : {}),
+      ...(input.diet !== undefined ? { diet: input.diet } : {}),
+      ...(input.estimatedServings !== undefined
+        ? { estimatedServings: input.estimatedServings }
+        : {}),
+      ...(input.remainingServings !== undefined
+        ? { remainingServings: input.remainingServings }
+        : {}),
+      ...(servingsChanged
+        ? {
+            availability: computeAvailability(nextRemaining, nextEstimated),
+            availabilityUpdatedAt: new Date(),
+          }
+        : {}),
+      ...(input.contactPhone !== undefined
+        ? { contactPhone: input.contactPhone }
+        : {}),
+      ...(input.foodItems !== undefined ? { foodItems: input.foodItems } : {}),
+    });
+
+    if (!updated) {
+      throw new EventError(404, 'EVENT_NOT_FOUND', 'Event not found.');
+    }
+    return toPublicEvent(updated);
+  }
+
+  async function publishEvent(
+    eventId: string,
+    actor: EventActor,
+  ): Promise<EventRecord> {
+    const existing = await findOwnedEvent(eventId, actor);
+    if (existing.status === 'PUBLISHED') {
+      return toPublicEvent(existing);
+    }
+    if (existing.foodItems.length === 0) {
+      throw new EventError(
+        400,
+        'MENU_REQUIRED',
+        'Add at least one food item before publishing.',
+      );
+    }
+    const updated = await options.store.updateEventStatus(eventId, 'PUBLISHED');
+    if (!updated) {
+      throw new EventError(404, 'EVENT_NOT_FOUND', 'Event not found.');
+    }
+    return toPublicEvent(updated);
+  }
+
+  async function cancelEvent(
+    eventId: string,
+    actor: EventActor,
+  ): Promise<EventRecord> {
+    const existing = await findOwnedEvent(eventId, actor, true);
+    if (existing.status === 'COMPLETED') {
+      throw new EventError(
+        409,
+        'EVENT_LOCKED',
+        'Completed events cannot be cancelled.',
+      );
+    }
+    if (existing.status === 'CANCELLED') {
+      return toPublicEvent(existing);
+    }
+    const updated = await options.store.updateEventStatus(
+      eventId,
+      'CANCELLED',
+      'COMPLETED',
+    );
+    if (!updated) {
+      throw new EventError(404, 'EVENT_NOT_FOUND', 'Event not found.');
+    }
+    return toPublicEvent(updated);
+  }
+
+  async function uploadImage(
+    eventId: string,
+    actor: EventActor,
+    input: {
+      buffer: Buffer;
+      declaredMimeType: string;
+      altText?: string;
+    },
+  ): Promise<EventImage> {
+    const event = await findOwnedEvent(eventId, actor);
+    if (event.images.length >= MAX_EVENT_IMAGES) {
+      throw new EventError(
+        400,
+        'IMAGE_LIMIT_REACHED',
+        `At most ${MAX_EVENT_IMAGES} images can be attached to an event.`,
+      );
+    }
+
+    if (input.buffer.length === 0) {
+      throw new EventError(
+        400,
+        'INVALID_IMAGE',
+        'Uploaded image cannot be empty.',
+      );
+    }
+    if (input.buffer.length > MAX_EVENT_IMAGE_BYTES) {
+      throw new EventError(
+        413,
+        'IMAGE_TOO_LARGE',
+        'Image size must not exceed 5 MB.',
+      );
+    }
+
+    const normalizedMime = input.declaredMimeType.split(';')[0]?.trim().toLowerCase();
+    if (
+      !normalizedMime ||
+      !ALLOWED_EVENT_IMAGE_MIME_TYPES.includes(
+        normalizedMime as (typeof ALLOWED_EVENT_IMAGE_MIME_TYPES)[number],
+      )
+    ) {
+      throw new EventError(
+        400,
+        'INVALID_IMAGE_TYPE',
+        'Only JPEG, PNG, and WebP images are supported.',
+      );
+    }
+
+    const detectedMime = detectImageMimeType(input.buffer);
+    if (!detectedMime || detectedMime !== normalizedMime) {
+      throw new EventError(
+        400,
+        'INVALID_IMAGE',
+        'Image file contents do not match the declared image format.',
+      );
+    }
+
+    const altText =
+      input.altText?.trim().slice(0, 240) || `${event.title} photo`;
+    const storageKey = `events/${eventId}/${randomUUID()}.${extensionForImageMime(detectedMime)}`;
+
+    await options.storage.putObject({
+      key: storageKey,
+      body: input.buffer,
+      contentType: detectedMime,
+    });
+
+    try {
+      const created = await options.store.addEventImage({
+        eventId,
+        storageKey,
+        altText,
+        mimeType: detectedMime,
+        sizeBytes: input.buffer.length,
+        sortOrder: event.images.length,
+      });
+      return toPublicImage(created);
+    } catch (error) {
+      await options.storage.deleteObject(storageKey).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async function getImage(
+    eventId: string,
+    imageId: string,
+    actor?: EventActor,
+  ): Promise<{ body: Buffer; mimeType: string }> {
+    const event = await options.store.findEventById(eventId);
+    if (!event) {
+      throw new EventError(404, 'EVENT_NOT_FOUND', 'Event not found.');
+    }
+    const isPublic =
+      event.status === 'PUBLISHED' || event.status === 'COMPLETED';
+    if (!isPublic && (!actor || !canManageEvent(event, actor))) {
+      throw new EventError(404, 'IMAGE_NOT_FOUND', 'Image not found.');
+    }
+    const image = await options.store.findEventImage(eventId, imageId);
+    if (!image) {
+      throw new EventError(404, 'IMAGE_NOT_FOUND', 'Image not found.');
+    }
+    const stored = await options.storage.getObject(image.storageKey);
+    if (!stored) {
+      throw new EventError(404, 'IMAGE_NOT_FOUND', 'Image file not found.');
+    }
+    return { body: stored.body, mimeType: image.mimeType };
+  }
+
+  async function deleteImage(
+    eventId: string,
+    imageId: string,
+    actor: EventActor,
+  ): Promise<void> {
+    await findOwnedEvent(eventId, actor);
+    const deleted = await options.store.deleteEventImage(eventId, imageId);
+    if (!deleted) {
+      throw new EventError(404, 'IMAGE_NOT_FOUND', 'Image not found.');
+    }
+    await options.storage.deleteObject(deleted.storageKey).catch(() => undefined);
+  }
+
+  return {
+    listCategories,
+    createEvent,
+    listMyEvents,
+    getEvent,
+    updateEvent,
+    publishEvent,
+    cancelEvent,
+    uploadImage,
+    getImage,
+    deleteImage,
+  };
+}
