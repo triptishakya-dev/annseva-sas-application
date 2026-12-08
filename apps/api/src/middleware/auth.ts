@@ -35,6 +35,21 @@ export function authenticate(jwtSecret: string): RequestHandler {
   };
 }
 
+/** Populate res.locals.auth when a valid Bearer token is present; otherwise proceed anonymously. */
+export function optionalAuthenticate(jwtSecret: string): RequestHandler {
+  return (req, res, next) => {
+    const token = extractBearerToken(req.headers.authorization);
+    const payload = token ? verifyAccessToken(token, jwtSecret) : null;
+    if (payload) {
+      res.locals.auth = {
+        userId: payload.sub,
+        roles: payload.roles,
+      } satisfies AuthContext;
+    }
+    next();
+  };
+}
+
 /** Require at least one matching role on an authenticated request. */
 export function requireRoles(...allowedRoles: RoleName[]): RequestHandler {
   return (_req, res, next) => {
