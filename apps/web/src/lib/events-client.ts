@@ -1,5 +1,7 @@
 import type {
   CreateEventInput,
+  DiscoveredEvent,
+  DiscoverEventsQuery,
   EventCategory,
   EventImage,
   EventRecord,
@@ -10,7 +12,7 @@ function normalizeEventImageUrl(eventId: string, imageId: string): string {
   return `/api/events/${eventId}/images/${imageId}`;
 }
 
-function mapEventForWeb(event: EventRecord): EventRecord {
+function mapEventForWeb<T extends EventRecord>(event: T): T {
   return {
     ...event,
     images: event.images.map((img) => ({
@@ -43,10 +45,54 @@ export async function fetchMyEvents(): Promise<EventRecord[]> {
   return data.events.map(mapEventForWeb);
 }
 
-export async function fetchEventById(id: string): Promise<EventRecord> {
+export async function fetchEventById(id: string): Promise<DiscoveredEvent> {
   const res = await fetch(`/api/events/${id}`, { cache: 'no-store' });
-  const data = await readApiResponse<{ event: EventRecord }>(res);
+  const data = await readApiResponse<{ event: DiscoveredEvent }>(res);
   return mapEventForWeb(data.event);
+}
+
+export async function discoverEventsRequest(
+  params: Partial<DiscoverEventsQuery> = {},
+): Promise<DiscoveredEvent[]> {
+  const search = new URLSearchParams();
+  if (params.q?.trim()) search.set('q', params.q.trim());
+  if (params.city?.trim()) search.set('city', params.city.trim());
+  if (params.categorySlug) search.set('categorySlug', params.categorySlug);
+  if (params.diet) search.set('diet', params.diet);
+  if (params.availability) search.set('availability', params.availability);
+  if (params.latitude !== undefined && params.longitude !== undefined) {
+    search.set('latitude', String(params.latitude));
+    search.set('longitude', String(params.longitude));
+    if (params.radiusKm !== undefined) {
+      search.set('radiusKm', String(params.radiusKm));
+    }
+  }
+  if (params.includeDemo) search.set('includeDemo', 'true');
+  if (params.includeCompleted) search.set('includeCompleted', 'true');
+  if (params.limit) search.set('limit', String(params.limit));
+
+  const qs = search.toString();
+  const res = await fetch(qs ? `/api/events?${qs}` : '/api/events', {
+    cache: 'no-store',
+  });
+  const data = await readApiResponse<{ events: DiscoveredEvent[] }>(res);
+  return data.events.map(mapEventForWeb);
+}
+
+export async function fetchFavouriteEvents(): Promise<DiscoveredEvent[]> {
+  const res = await fetch('/api/events/favourites', { cache: 'no-store' });
+  const data = await readApiResponse<{ events: DiscoveredEvent[] }>(res);
+  return data.events.map(mapEventForWeb);
+}
+
+export async function setEventFavouriteRequest(
+  eventId: string,
+  favourite: boolean,
+): Promise<{ isFavourited: boolean; favouriteCount: number }> {
+  const res = await fetch(`/api/events/${eventId}/favourite`, {
+    method: favourite ? 'POST' : 'DELETE',
+  });
+  return readApiResponse<{ isFavourited: boolean; favouriteCount: number }>(res);
 }
 
 export async function createEventRequest(
