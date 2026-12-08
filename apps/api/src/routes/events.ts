@@ -2,6 +2,7 @@ import express, { Router } from 'express';
 import {
   ALLOWED_EVENT_IMAGE_MIME_TYPES,
   createEventSchema,
+  discoverEventsQuerySchema,
   MAX_EVENT_IMAGE_BYTES,
   updateEventSchema,
 } from '@annaconnect/shared';
@@ -53,10 +54,29 @@ export function createEventsRouter(options: {
   const optionalAuth = optionalAuthenticate(options.jwtSecret);
   const requireOrganiser = requireRoles('ORGANISER', 'ADMIN');
 
+  router.get('/', optionalAuth, async (req, res) => {
+    const query = parseBody(discoverEventsQuerySchema, req.query);
+    const auth = res.locals.auth as AuthContext | undefined;
+    const events = await options.service.discoverEvents(query, auth);
+    res.status(200).json({
+      data: { events },
+      requestId: res.locals.requestId,
+    });
+  });
+
   router.get('/categories', async (_req, res) => {
     const categories = await options.service.listCategories();
     res.status(200).json({
       data: { categories },
+      requestId: res.locals.requestId,
+    });
+  });
+
+  router.get('/favourites', requireAuth, async (_req, res) => {
+    const auth = res.locals.auth as AuthContext;
+    const events = await options.service.listFavourites(auth);
+    res.status(200).json({
+      data: { events },
       requestId: res.locals.requestId,
     });
   });
@@ -83,9 +103,30 @@ export function createEventsRouter(options: {
   router.get('/:id', optionalAuth, async (req, res) => {
     const eventId = parseUuidParam(req.params.id, 'event id');
     const auth = res.locals.auth as AuthContext | undefined;
-    const event = await options.service.getEvent(eventId, auth);
+    const viewerKey = `${req.ip ?? ''}|${req.headers['user-agent'] ?? ''}`;
+    const event = await options.service.getEvent(eventId, auth, viewerKey);
     res.status(200).json({
       data: { event },
+      requestId: res.locals.requestId,
+    });
+  });
+
+  router.post('/:id/favourite', requireAuth, async (req, res) => {
+    const eventId = parseUuidParam(req.params.id, 'event id');
+    const auth = res.locals.auth as AuthContext;
+    const result = await options.service.favouriteEvent(eventId, auth);
+    res.status(200).json({
+      data: result,
+      requestId: res.locals.requestId,
+    });
+  });
+
+  router.delete('/:id/favourite', requireAuth, async (req, res) => {
+    const eventId = parseUuidParam(req.params.id, 'event id');
+    const auth = res.locals.auth as AuthContext;
+    const result = await options.service.unfavouriteEvent(eventId, auth);
+    res.status(200).json({
+      data: result,
       requestId: res.locals.requestId,
     });
   });
