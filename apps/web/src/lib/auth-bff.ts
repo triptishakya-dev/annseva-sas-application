@@ -117,3 +117,133 @@ export async function forwardAuthPost(path: string, payload: unknown) {
     );
   }
 }
+
+/**
+ * Forward an HTTP request to the backend API, refreshing access cookies once on 401
+ * if a refresh token cookie is present.
+ */
+export async function proxyApiFetch(
+  request: NextRequest,
+  path: string,
+  options: {
+    method?: string;
+    headers?: Record<string, string>;
+    body?: BodyInit;
+    requireAuth?: boolean;
+  } = {},
+): Promise<{
+  response: Response;
+  refreshedSession: AuthSession | null;
+} | NextResponse> {
+  const accessToken = request.cookies.get(ACCESS_COOKIE)?.value;
+  const refreshToken = request.cookies.get(REFRESH_COOKIE)?.value;
+
+  if (options.requireAuth && !accessToken && !refreshToken) {
+    return NextResponse.json(
+      { error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } },
+      { status: 401, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+
+  let activeToken = accessToken;
+  let refreshedSession: AuthSession | null = null;
+
+  async function tryRefresh(): Promise<AuthSession | null> {
+    if (!refreshToken) return null;
+    const refreshRes = await fetch(getApiUrl('/api/v1/auth/refresh'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!refreshRes.ok) return null;
+    const refreshBody = (await refreshRes.json()) as { data: unknown };
+    return authSessionSchema.parse(refreshBody.data);
+  }
+
+  try {
+    if (!activeToken && refreshToken) {
+      refreshedSession = await tryRefresh();
+      if (refreshedSession) {
+        activeToken = refreshedSession.accessToken;
+      } else if (options.requireAuth) {
+        const unauth = NextResponse.json(
+          { error: { code: 'UNAUTHORIZED', message: 'Session expired.' } },
+          { status: 401, headers: { 'Cache-Control': 'no-store' } },
+        );
+        clearSessionCookies(unauth);
+        return unauth;
+      }
+    }
+
+    const buildHeaders = (token?: string) => ({
+      ...(options.headers ?? {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    });
+
+    let apiRes = await fetch(getApiUrl(path), {
+      method: options.method ?? 'GET',
+      headers: buildHeaders(activeToken),
+      body: options.body,
+      cache: 'no-store',
+      signal: AbortSignal.timeout(15_000),
+    });
+
+    if (apiRes.status === 401 && refreshToken && !refreshedSession) {
+      refreshedSession = await tryRefresh();
+      if (refreshedSession) {
+        activeToken = refreshedSession.accessToken;
+        apiRes = await fetch(getApiUrl(path), {
+          method: options.method ?? 'GET',
+          headers: buildHeaders(activeToken),
+          body: options.body,
+          cache: 'no-store',
+          signal: AbortSignal.timeout(15_000),
+        });
+      }
+    }
+
+    return { response: apiRes, refreshedSession };
+  } catch {
+    return NextResponse.json(
+      { error: { code: 'API_UNAVAILABLE', message: 'API unavailable.' } },
+      { status: 503 },
+    );
+  }
+}
+
+export async function forwardJsonProxy(
+  request: NextRequest,
+  path: string,
+  options: {
+    method?: string;
+    body?: unknown;
+    requireAuth?: boolean;
+  } = {},
+): Promise<NextResponse> {
+  const result = await proxyApiFetch(request, path, {
+    method: options.method,
+    requireAuth: options.requireAuth,
+    ...(options.body !== undefined
+      ? {
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(options.body),
+        }
+      : {}),
+  });
+
+  if (result instanceof NextResponse) return result;
+
+  const payload = (await result.response.json()) as unknown;
+  const nextResponse = NextResponse.json(payload, {
+    status: result.response.status,
+    headers: { 'Cache-Control': 'no-store' },
+  });
+  if (result.refreshedSession) {
+    setSessionCookies(nextResponse, result.refreshedSession);
+  } else if (result.response.status === 401 && options.requireAuth) {
+    clearSessionCookies(nextResponse);
+  }
+  return nextResponse;
+}
