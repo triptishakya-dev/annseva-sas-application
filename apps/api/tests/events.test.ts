@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import type { EventCategory } from '@annaconnect/shared';
+import type { DiscoverEventsQuery, EventCategory } from '@annaconnect/shared';
 import { createApp } from '../src/app';
 import { createEventService } from '../src/services/events';
 import type {
+  DiscoveredStoredEvent,
   EventStore,
   OrganiserSummary,
   StoredEventImage,
@@ -15,6 +16,22 @@ import { signAccessToken } from '../src/services/tokens';
 
 const JWT_SECRET = 'phase3-event-management-test-secret-key-32-chars';
 
+function haversineKm(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number,
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const r = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return r * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 function createMemoryEventStore(
   organisers: OrganiserSummary[],
 ): EventStore {
@@ -24,6 +41,8 @@ function createMemoryEventStore(
     { id: randomUUID(), slug: 'community-kitchen', name: 'Community Kitchen' },
   ];
   const events = new Map<string, StoredEventRecord>();
+  const favourites = new Map<string, Set<string>>();
+  const views = new Set<string>();
 
   return {
     async listCategories() {
@@ -85,6 +104,105 @@ function createMemoryEventStore(
     },
     async listEventsByOrganiserUserId(userId) {
       return [...events.values()].filter((e) => e.organiserUserId === userId);
+    },
+    async discoverEvents(
+      query: DiscoverEventsQuery & { viewerUserId?: string },
+    ): Promise<DiscoveredStoredEvent[]> {
+      const hasGeo =
+        query.latitude !== undefined && query.longitude !== undefined;
+      const matches: DiscoveredStoredEvent[] = [];
+
+      for (const ev of events.values()) {
+        const allowedStatus = query.includeCompleted
+          ? ev.status === 'PUBLISHED' || ev.status === 'COMPLETED'
+          : ev.status === 'PUBLISHED';
+        if (!allowedStatus) continue;
+        if (!query.includeDemo && ev.isDemo) continue;
+        if (
+          query.city &&
+          !ev.city.toLowerCase().includes(query.city.toLowerCase())
+        ) {
+          continue;
+        }
+        if (query.categorySlug && ev.category.slug !== query.categorySlug) {
+          continue;
+        }
+        if (query.diet && ev.diet !== query.diet) continue;
+        if (query.availability && ev.availability !== query.availability) {
+          continue;
+        }
+        if (query.q) {
+          const needle = query.q.toLowerCase();
+          const haystack = `${ev.title} ${ev.description} ${ev.address} ${ev.city}`.toLowerCase();
+          if (!haystack.includes(needle)) continue;
+        }
+
+        const distanceKm = hasGeo
+          ? Number(
+              haversineKm(
+                query.latitude!,
+                query.longitude!,
+                ev.latitude,
+                ev.longitude,
+              ).toFixed(2),
+            )
+          : null;
+        if (distanceKm !== null && distanceKm > query.radiusKm) continue;
+
+        const favUsers = favourites.get(ev.id) ?? new Set<string>();
+        matches.push({
+          event: ev,
+          distanceKm,
+          isFavourited: query.viewerUserId
+            ? favUsers.has(query.viewerUserId)
+            : false,
+          favouriteCount: favUsers.size,
+        });
+      }
+
+      matches.sort((a, b) => {
+        if (a.distanceKm !== null && b.distanceKm !== null) {
+          return a.distanceKm - b.distanceKm;
+        }
+        return a.event.startsAt.localeCompare(b.event.startsAt);
+      });
+      return matches.slice(0, query.limit);
+    },
+    async getFavouriteStatus(eventId, userId) {
+      const favUsers = favourites.get(eventId) ?? new Set<string>();
+      return {
+        isFavourited: userId ? favUsers.has(userId) : false,
+        favouriteCount: favUsers.size,
+      };
+    },
+    async addFavourite(eventId, userId) {
+      const set = favourites.get(eventId) ?? new Set<string>();
+      set.add(userId);
+      favourites.set(eventId, set);
+      return set.size;
+    },
+    async removeFavourite(eventId, userId) {
+      const set = favourites.get(eventId);
+      if (set) set.delete(userId);
+      return set?.size ?? 0;
+    },
+    async listFavouriteEvents(userId) {
+      const out: DiscoveredStoredEvent[] = [];
+      for (const [eventId, users] of favourites.entries()) {
+        if (!users.has(userId)) continue;
+        const ev = events.get(eventId);
+        if (!ev) continue;
+        out.push({
+          event: ev,
+          distanceKm: null,
+          isFavourited: true,
+          favouriteCount: users.size,
+        });
+      }
+      return out;
+    },
+    async recordEventView(eventId, viewerHash) {
+      views.add(`${eventId}:${viewerHash}`);
     },
     async updateEvent(eventId, input) {
       const existing = events.get(eventId);
@@ -421,5 +539,87 @@ describe('Phase 3 event management API', () => {
       (await request(app).get(`/api/v1/events/${eventId}/images/${imageId}`))
         .status,
     ).toBe(404);
+  });
+
+  it('supports Phase 4 discovery search with radius/filters and user favourites', async () => {
+    const { app, org1Token, userToken } = buildTestHarness();
+
+    // Nearby published Delhi Bhandara
+    const delhiRes = await request(app)
+      .post('/api/v1/events')
+      .set('Authorization', `Bearer ${org1Token}`)
+      .send({ ...samplePayload, publishNow: true });
+    expect(delhiRes.status).toBe(201);
+    const delhiId = delhiRes.body.data.event.id as string;
+
+    // Distant published Mumbai Langar (should be excluded by 25 km Delhi radius)
+    const mumbaiRes = await request(app)
+      .post('/api/v1/events')
+      .set('Authorization', `Bearer ${org1Token}`)
+      .send({
+        ...samplePayload,
+        title: 'Mumbai Community Langar',
+        categorySlug: 'langar',
+        city: 'Mumbai',
+        state: 'Maharashtra',
+        postalCode: '400001',
+        latitude: 19.076,
+        longitude: 72.8777,
+        publishNow: true,
+      });
+    expect(mumbaiRes.status).toBe(201);
+
+    // Unpublished draft (must never appear in discovery)
+    await request(app)
+      .post('/api/v1/events')
+      .set('Authorization', `Bearer ${org1Token}`)
+      .send({ ...samplePayload, title: 'Secret Draft Bhandara' });
+
+    // Radius search around New Delhi
+    const nearby = await request(app).get(
+      '/api/v1/events?latitude=28.6139&longitude=77.2090&radiusKm=15',
+    );
+    expect(nearby.status).toBe(200);
+    expect(nearby.body.data.events).toHaveLength(1);
+    expect(nearby.body.data.events[0].id).toBe(delhiId);
+    expect(nearby.body.data.events[0].distanceKm).toBeLessThan(10);
+
+    // City + category filter without geo
+    const mumbaiOnly = await request(app).get(
+      '/api/v1/events?city=Mumbai&categorySlug=langar',
+    );
+    expect(mumbaiOnly.status).toBe(200);
+    expect(mumbaiOnly.body.data.events).toHaveLength(1);
+    expect(mumbaiOnly.body.data.events[0].city).toBe('Mumbai');
+
+    // User favourites workflow
+    const favAdd = await request(app)
+      .post(`/api/v1/events/${delhiId}/favourite`)
+      .set('Authorization', `Bearer ${userToken}`);
+    expect(favAdd.status).toBe(200);
+    expect(favAdd.body.data).toEqual({ isFavourited: true, favouriteCount: 1 });
+
+    const favList = await request(app)
+      .get('/api/v1/events/favourites')
+      .set('Authorization', `Bearer ${userToken}`);
+    expect(favList.status).toBe(200);
+    expect(favList.body.data.events).toHaveLength(1);
+    expect(favList.body.data.events[0].id).toBe(delhiId);
+
+    const detail = await request(app)
+      .get(`/api/v1/events/${delhiId}`)
+      .set('Authorization', `Bearer ${userToken}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.data.event.isFavourited).toBe(true);
+    expect(detail.body.data.event.favouriteCount).toBe(1);
+
+    const favRemove = await request(app)
+      .delete(`/api/v1/events/${delhiId}/favourite`)
+      .set('Authorization', `Bearer ${userToken}`);
+    expect(favRemove.status).toBe(200);
+    expect(favRemove.body.data).toEqual({
+      isFavourited: false,
+      favouriteCount: 0,
+    });
   });
 });
