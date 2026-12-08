@@ -95,6 +95,190 @@ export const healthSchema = z.object({
 export type Health = z.infer<typeof healthSchema>;
 export type ApiResponse<T> = { data: T; requestId: string };
 
+export const dietSchema = z.enum(['VEGETARIAN', 'VEGAN', 'NON_VEGETARIAN']);
+export type Diet = z.infer<typeof dietSchema>;
+
+export const eventStatusSchema = z.enum([
+  'DRAFT',
+  'PUBLISHED',
+  'CANCELLED',
+  'COMPLETED',
+]);
+export type EventStatus = z.infer<typeof eventStatusSchema>;
+
+export const verificationStatusSchema = z.enum([
+  'PENDING',
+  'APPROVED',
+  'REJECTED',
+]);
+export type VerificationStatus = z.infer<typeof verificationStatusSchema>;
+
+export const ALLOWED_EVENT_IMAGE_MIME_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+] as const;
+
+export const MAX_EVENT_IMAGE_BYTES = 5 * 1024 * 1024;
+export const MAX_EVENT_IMAGES = 6;
+
+export const eventFoodItemInputSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  diet: dietSchema.default('VEGETARIAN'),
+  notes: z.string().trim().max(300).optional(),
+});
+
+const eventBaseFields = {
+  title: z.string().trim().min(3).max(180),
+  description: z.string().trim().min(10).max(3000),
+  categorySlug: z.string().trim().min(1).max(80),
+  address: z.string().trim().min(5).max(400),
+  city: z.string().trim().min(2).max(100),
+  state: z.string().trim().min(2).max(100),
+  postalCode: z.string().trim().min(3).max(12),
+  latitude: coordinatesSchema.shape.latitude,
+  longitude: coordinatesSchema.shape.longitude,
+  startsAt: z.string().datetime({ offset: true }),
+  endsAt: z.string().datetime({ offset: true }),
+  timezone: z.string().trim().min(1).max(64).default('Asia/Kolkata'),
+  diet: dietSchema.default('VEGETARIAN'),
+  estimatedServings: z.number().int().min(1).max(100_000),
+  remainingServings: z.number().int().min(0).max(100_000).optional(),
+  contactPhone: z.string().trim().min(5).max(30).optional(),
+  foodItems: z.array(eventFoodItemInputSchema).min(1).max(30),
+};
+
+export const createEventSchema = z
+  .object({
+    ...eventBaseFields,
+    publishNow: z.boolean().default(false),
+  })
+  .superRefine((data, ctx) => {
+    const startMs = Date.parse(data.startsAt);
+    const endMs = Date.parse(data.endsAt);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['endsAt'],
+        message: 'End time must be after start time.',
+      });
+    }
+    if (
+      data.remainingServings !== undefined &&
+      data.remainingServings > data.estimatedServings
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['remainingServings'],
+        message: 'Remaining servings cannot exceed estimated servings.',
+      });
+    }
+  });
+
+export const updateEventSchema = z
+  .object({
+    title: eventBaseFields.title.optional(),
+    description: eventBaseFields.description.optional(),
+    categorySlug: eventBaseFields.categorySlug.optional(),
+    address: eventBaseFields.address.optional(),
+    city: eventBaseFields.city.optional(),
+    state: eventBaseFields.state.optional(),
+    postalCode: eventBaseFields.postalCode.optional(),
+    latitude: eventBaseFields.latitude.optional(),
+    longitude: eventBaseFields.longitude.optional(),
+    startsAt: eventBaseFields.startsAt.optional(),
+    endsAt: eventBaseFields.endsAt.optional(),
+    timezone: z.string().trim().min(1).max(64).optional(),
+    diet: dietSchema.optional(),
+    estimatedServings: eventBaseFields.estimatedServings.optional(),
+    remainingServings: z.number().int().min(0).max(100_000).optional(),
+    contactPhone: z.string().trim().min(5).max(30).nullable().optional(),
+    foodItems: eventBaseFields.foodItems.optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.startsAt && data.endsAt) {
+      if (Date.parse(data.endsAt) <= Date.parse(data.startsAt)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['endsAt'],
+          message: 'End time must be after start time.',
+        });
+      }
+    }
+    if (
+      data.remainingServings !== undefined &&
+      data.estimatedServings !== undefined &&
+      data.remainingServings > data.estimatedServings
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['remainingServings'],
+        message: 'Remaining servings cannot exceed estimated servings.',
+      });
+    }
+  });
+
+export const eventCategorySchema = z.object({
+  id: z.string().uuid(),
+  slug: z.string(),
+  name: z.string(),
+});
+
+export const eventFoodItemSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  diet: dietSchema,
+  notes: z.string().nullable(),
+});
+
+export const eventImageSchema = z.object({
+  id: z.string().uuid(),
+  altText: z.string(),
+  mimeType: z.string(),
+  sizeBytes: z.number().int().positive(),
+  sortOrder: z.number().int().nonnegative(),
+  url: z.string(),
+});
+
+export const eventRecordSchema = z.object({
+  id: z.string().uuid(),
+  organiserId: z.string().uuid(),
+  organiserName: z.string(),
+  organiserVerified: z.boolean(),
+  category: eventCategorySchema,
+  title: z.string(),
+  description: z.string(),
+  address: z.string(),
+  city: z.string(),
+  state: z.string(),
+  postalCode: z.string(),
+  latitude: z.number(),
+  longitude: z.number(),
+  startsAt: z.string(),
+  endsAt: z.string(),
+  timezone: z.string(),
+  diet: dietSchema,
+  estimatedServings: z.number().int(),
+  remainingServings: z.number().int(),
+  availability: availabilitySchema,
+  availabilityUpdatedAt: z.string().nullable(),
+  status: eventStatusSchema,
+  verificationStatus: verificationStatusSchema,
+  contactPhone: z.string().nullable(),
+  isDemo: z.boolean(),
+  foodItems: z.array(eventFoodItemSchema),
+  images: z.array(eventImageSchema),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export type EventFoodItemInput = z.infer<typeof eventFoodItemInputSchema>;
+export type CreateEventInput = z.infer<typeof createEventSchema>;
+export type UpdateEventInput = z.infer<typeof updateEventSchema>;
+export type EventCategory = z.infer<typeof eventCategorySchema>;
+export type EventImage = z.infer<typeof eventImageSchema>;
+export type EventRecord = z.infer<typeof eventRecordSchema>;
+
 export function isAvailabilityFresh(
   updatedAt: Date,
   now = new Date(),
