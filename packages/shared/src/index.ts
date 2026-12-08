@@ -279,6 +279,41 @@ export type EventCategory = z.infer<typeof eventCategorySchema>;
 export type EventImage = z.infer<typeof eventImageSchema>;
 export type EventRecord = z.infer<typeof eventRecordSchema>;
 
+export const discoverEventsQuerySchema = z
+  .object({
+    q: z.string().trim().max(120).optional(),
+    city: z.string().trim().max(100).optional(),
+    categorySlug: z.string().trim().max(80).optional(),
+    diet: dietSchema.optional(),
+    availability: availabilitySchema.optional(),
+    latitude: z.coerce.number().min(-90).max(90).optional(),
+    longitude: z.coerce.number().min(-180).max(180).optional(),
+    radiusKm: z.coerce.number().min(0.5).max(200).default(25),
+    includeDemo: z.coerce.boolean().default(false),
+    includeCompleted: z.coerce.boolean().default(false),
+    limit: z.coerce.number().int().min(1).max(100).default(30),
+  })
+  .superRefine((data, ctx) => {
+    const hasLat = data.latitude !== undefined;
+    const hasLon = data.longitude !== undefined;
+    if (hasLat !== hasLon) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['latitude'],
+        message: 'Latitude and longitude must both be provided for radius search.',
+      });
+    }
+  });
+
+export const discoveredEventSchema = eventRecordSchema.extend({
+  distanceKm: z.number().nonnegative().nullable(),
+  isFavourited: z.boolean().default(false),
+  favouriteCount: z.number().int().nonnegative().default(0),
+});
+
+export type DiscoverEventsQuery = z.infer<typeof discoverEventsQuerySchema>;
+export type DiscoveredEvent = z.infer<typeof discoveredEventSchema>;
+
 export function isAvailabilityFresh(
   updatedAt: Date,
   now = new Date(),
