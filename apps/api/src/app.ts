@@ -4,8 +4,11 @@ import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
 import { randomUUID } from 'node:crypto';
 import type { Health } from '@annaconnect/shared';
+import { AppError } from './errors';
 import { createAuthRouter } from './routes/auth';
-import { AuthError, type AuthService } from './services/auth';
+import { createEventsRouter } from './routes/events';
+import type { AuthService } from './services/auth';
+import type { EventService } from './services/events';
 
 export function createApp(options: {
   origin: string;
@@ -14,6 +17,10 @@ export function createApp(options: {
     service: AuthService;
     jwtSecret: string;
     rateLimitMax?: number;
+  };
+  events?: {
+    service: EventService;
+    jwtSecret: string;
   };
 }) {
   const app = express();
@@ -71,6 +78,15 @@ export function createApp(options: {
       }),
     );
   }
+  if (options.events) {
+    app.use(
+      '/api/v1/events',
+      createEventsRouter({
+        service: options.events.service,
+        jwtSecret: options.events.jwtSecret,
+      }),
+    );
+  }
   app.use((_req, res) =>
     res.status(404).json({
       error: { code: 'NOT_FOUND', message: 'Route not found.' },
@@ -79,7 +95,7 @@ export function createApp(options: {
   );
   const errors: ErrorRequestHandler = (error, _req, res, _next) => {
     void _next; // Express requires four parameters to recognise an error handler.
-    if (error instanceof AuthError) {
+    if (error instanceof AppError) {
       res.status(error.status).json({
         error: { code: error.code, message: error.message },
         requestId: res.locals.requestId,
