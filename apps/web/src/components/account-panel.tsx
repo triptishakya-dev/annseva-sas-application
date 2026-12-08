@@ -126,6 +126,17 @@ function AccountDetails() {
           </div>
         )}
       </dl>
+
+      {(user.roles.includes('ORGANISER') || user.roles.includes('ADMIN')) && (
+        <div className="wizard-submit-buttons">
+          <Link href="/events/new" className="auth-submit">
+            + Host a meal
+          </Link>
+          <Link href="/events/manage" className="nav-cta">
+            Manage my events
+          </Link>
+        </div>
+      )}
     </section>
   );
 }
