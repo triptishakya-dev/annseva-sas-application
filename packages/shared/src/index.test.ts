@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   coordinatesSchema,
+  createEventSchema,
   isAvailabilityFresh,
   loginSchema,
   registerSchema,
+  updateEventSchema,
 } from './index';
 
 describe('location and availability contracts', () => {
@@ -83,6 +85,57 @@ describe('auth contracts', () => {
     }
     expect(
       loginSchema.safeParse({ email: 'user@example.com', password: '' }).success,
+    ).toBe(false);
+  });
+});
+
+describe('event management contracts', () => {
+  const validPayload = {
+    title: 'Sunday Morning Bhandara',
+    description: 'Freshly cooked vegetarian prasad served to all community visitors.',
+    categorySlug: 'bhandara',
+    address: '14 Temple Road, Karol Bagh',
+    city: 'New Delhi',
+    state: 'Delhi',
+    postalCode: '110005',
+    latitude: 28.6519,
+    longitude: 77.1909,
+    startsAt: '2026-12-20T06:30:00.000Z',
+    endsAt: '2026-12-20T10:30:00.000Z',
+    estimatedServings: 300,
+    foodItems: [{ name: 'Puri', diet: 'VEGETARIAN' as const }],
+  };
+
+  it('validates valid event creation payloads with defaults', () => {
+    const parsed = createEventSchema.safeParse(validPayload);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.timezone).toBe('Asia/Kolkata');
+      expect(parsed.data.diet).toBe('VEGETARIAN');
+      expect(parsed.data.publishNow).toBe(false);
+    }
+  });
+
+  it('rejects end times before start times and remaining servings above estimate', () => {
+    expect(
+      createEventSchema.safeParse({
+        ...validPayload,
+        endsAt: '2026-12-20T05:30:00.000Z',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      createEventSchema.safeParse({
+        ...validPayload,
+        remainingServings: 350,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      updateEventSchema.safeParse({
+        estimatedServings: 100,
+        remainingServings: 120,
+      }).success,
     ).toBe(false);
   });
 });
