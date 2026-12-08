@@ -196,6 +196,11 @@ function ManageEventsList() {
                 <Link href={`/events/${ev.id}/edit`} className="nav-cta">
                   Edit details
                 </Link>
+                {ev.status === 'PUBLISHED' && (
+                  <Link href={`/events/${ev.id}`} className="nav-cta">
+                    View public page ↗
+                  </Link>
+                )}
                 {ev.status === 'DRAFT' && (
                   <button
                     type="button"
