@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { database, Prisma } from '@annaconnect/database';
 import type {
   Diet,
+  DiscoverEventsQuery,
   EventCategory,
   EventFoodItemInput,
   EventImage,
@@ -72,6 +73,13 @@ export type UpdateEventStoreInput = {
   foodItems?: EventFoodItemInput[];
 };
 
+export type DiscoveredStoredEvent = {
+  event: StoredEventRecord;
+  distanceKm: number | null;
+  isFavourited: boolean;
+  favouriteCount: number;
+};
+
 export interface EventStore {
   listCategories(): Promise<EventCategory[]>;
   findCategoryBySlug(slug: string): Promise<EventCategory | null>;
@@ -79,6 +87,17 @@ export interface EventStore {
   createEvent(input: CreateEventStoreInput): Promise<StoredEventRecord>;
   findEventById(eventId: string): Promise<StoredEventRecord | null>;
   listEventsByOrganiserUserId(userId: string): Promise<StoredEventRecord[]>;
+  discoverEvents(
+    query: DiscoverEventsQuery & { viewerUserId?: string },
+  ): Promise<DiscoveredStoredEvent[]>;
+  getFavouriteStatus(
+    eventId: string,
+    userId?: string,
+  ): Promise<{ isFavourited: boolean; favouriteCount: number }>;
+  addFavourite(eventId: string, userId: string): Promise<number>;
+  removeFavourite(eventId: string, userId: string): Promise<number>;
+  listFavouriteEvents(userId: string): Promise<DiscoveredStoredEvent[]>;
+  recordEventView(eventId: string, viewerHash: string): Promise<void>;
   updateEvent(
     eventId: string,
     input: UpdateEventStoreInput,
@@ -349,6 +368,188 @@ export function createPrismaEventStore(): EventStore {
           coordsMap.get(row.id) ?? { latitude: 0, longitude: 0 },
         ),
       );
+    },
+
+    async discoverEvents(query) {
+      const hasGeo =
+        query.latitude !== undefined && query.longitude !== undefined;
+      const conditions: Prisma.Sql[] = [
+        query.includeCompleted
+          ? Prisma.sql`e.status IN ('PUBLISHED'::"EventStatus", 'COMPLETED'::"EventStatus")`
+          : Prisma.sql`e.status = 'PUBLISHED'::"EventStatus"`,
+      ];
+
+      if (!query.includeDemo) {
+        conditions.push(Prisma.sql`e."isDemo" = false`);
+      }
+      if (query.city) {
+        conditions.push(
+          Prisma.sql`e.city ILIKE ${`%${query.city}%`}`,
+        );
+      }
+      if (query.categorySlug) {
+        conditions.push(Prisma.sql`c.slug = ${query.categorySlug}`);
+      }
+      if (query.diet) {
+        conditions.push(Prisma.sql`e.diet = ${query.diet}::"Diet"`);
+      }
+      if (query.availability) {
+        conditions.push(
+          Prisma.sql`e.availability = ${query.availability}::"Availability"`,
+        );
+      }
+      if (query.q) {
+        const pattern = `%${query.q}%`;
+        conditions.push(
+          Prisma.sql`(e.title ILIKE ${pattern} OR e.description ILIKE ${pattern} OR e.address ILIKE ${pattern} OR e.city ILIKE ${pattern})`,
+        );
+      }
+      if (hasGeo) {
+        const radiusMeters = query.radiusKm * 1000;
+        conditions.push(
+          Prisma.sql`ST_DWithin(e.location, ST_SetSRID(ST_MakePoint(${query.longitude!}, ${query.latitude!}), 4326)::geography, ${radiusMeters})`,
+        );
+      }
+
+      const distanceSelect = hasGeo
+        ? Prisma.sql`ST_Distance(e.location, ST_SetSRID(ST_MakePoint(${query.longitude!}, ${query.latitude!}), 4326)::geography) / 1000.0 AS "distanceKm"`
+        : Prisma.sql`NULL::double precision AS "distanceKm"`;
+
+      const orderClause = hasGeo
+        ? Prisma.sql`ORDER BY "distanceKm" ASC, e."startsAt" ASC`
+        : Prisma.sql`ORDER BY e."startsAt" ASC, e."createdAt" DESC`;
+
+      const whereSql = Prisma.join(conditions, ' AND ');
+      const hits = await database.$queryRaw<
+        {
+          id: string;
+          latitude: number;
+          longitude: number;
+          distanceKm: number | null;
+        }[]
+      >(
+        Prisma.sql`
+          SELECT
+            e.id::text AS id,
+            ST_Y(e.location::geometry) AS latitude,
+            ST_X(e.location::geometry) AS longitude,
+            ${distanceSelect}
+          FROM events e
+          INNER JOIN event_categories c ON c.id = e."categoryId"
+          WHERE ${whereSql}
+          ${orderClause}
+          LIMIT ${query.limit}
+        `,
+      );
+
+      if (hits.length === 0) return [];
+      const ids = hits.map((h) => h.id);
+      const rows = await database.event.findMany({
+        where: { id: { in: ids } },
+        include: {
+          ...eventInclude,
+          _count: { select: { favourites: true } },
+        },
+      });
+      const rowById = new Map(rows.map((r) => [r.id, r]));
+
+      const favSet = new Set<string>();
+      if (query.viewerUserId) {
+        const favs = await database.eventFavourite.findMany({
+          where: { userId: query.viewerUserId, eventId: { in: ids } },
+          select: { eventId: true },
+        });
+        for (const f of favs) favSet.add(f.eventId);
+      }
+
+      const results: DiscoveredStoredEvent[] = [];
+      for (const hit of hits) {
+        const row = rowById.get(hit.id);
+        if (!row) continue;
+        results.push({
+          event: mapEventRow(row, {
+            latitude: Number(hit.latitude),
+            longitude: Number(hit.longitude),
+          }),
+          distanceKm:
+            hit.distanceKm === null ? null : Number(hit.distanceKm.toFixed(2)),
+          isFavourited: favSet.has(hit.id),
+          favouriteCount: row._count.favourites,
+        });
+      }
+      return results;
+    },
+
+    async getFavouriteStatus(eventId, userId) {
+      const [count, existing] = await Promise.all([
+        database.eventFavourite.count({ where: { eventId } }),
+        userId
+          ? database.eventFavourite.findUnique({
+              where: { userId_eventId: { userId, eventId } },
+              select: { id: true },
+            })
+          : Promise.resolve(null),
+      ]);
+      return {
+        isFavourited: Boolean(existing),
+        favouriteCount: count,
+      };
+    },
+
+    async addFavourite(eventId, userId) {
+      await database.eventFavourite.upsert({
+        where: { userId_eventId: { userId, eventId } },
+        create: { eventId, userId },
+        update: {},
+      });
+      return database.eventFavourite.count({ where: { eventId } });
+    },
+
+    async removeFavourite(eventId, userId) {
+      await database.eventFavourite.deleteMany({
+        where: { eventId, userId },
+      });
+      return database.eventFavourite.count({ where: { eventId } });
+    },
+
+    async listFavouriteEvents(userId) {
+      const favs = await database.eventFavourite.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'desc' },
+        include: {
+          event: {
+            include: {
+              ...eventInclude,
+              _count: { select: { favourites: true } },
+            },
+          },
+        },
+      });
+      const eventIds = favs.map((f) => f.eventId);
+      const coordsMap = await fetchCoordinatesMap(database, eventIds);
+      return favs.map((f) => ({
+        event: mapEventRow(
+          f.event,
+          coordsMap.get(f.eventId) ?? { latitude: 0, longitude: 0 },
+        ),
+        distanceKm: null,
+        isFavourited: true,
+        favouriteCount: f.event._count.favourites,
+      }));
+    },
+
+    async recordEventView(eventId, viewerHash) {
+      const now = new Date();
+      const day = new Date(
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+      );
+      await database.eventView.upsert({
+        where: {
+          eventId_viewerHash_day: { eventId, viewerHash, day },
+        },
+        create: { eventId, viewerHash, day },
+        update: {},
+      });
     },
 
     async updateEvent(eventId, input) {
