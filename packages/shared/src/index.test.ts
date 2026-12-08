@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   coordinatesSchema,
   createEventSchema,
+  discoverEventsQuerySchema,
   isAvailabilityFresh,
   loginSchema,
   registerSchema,
@@ -136,6 +137,24 @@ describe('event management contracts', () => {
         estimatedServings: 100,
         remainingServings: 120,
       }).success,
+    ).toBe(false);
+  });
+
+  it('validates discovery radius queries and requires paired coordinates', () => {
+    const valid = discoverEventsQuerySchema.safeParse({
+      latitude: '28.6139',
+      longitude: '77.2090',
+      radiusKm: '10',
+      diet: 'VEGETARIAN',
+    });
+    expect(valid.success).toBe(true);
+    if (valid.success) {
+      expect(valid.data.radiusKm).toBe(10);
+      expect(valid.data.limit).toBe(30);
+    }
+
+    expect(
+      discoverEventsQuerySchema.safeParse({ latitude: '28.6139' }).success,
     ).toBe(false);
   });
 });
