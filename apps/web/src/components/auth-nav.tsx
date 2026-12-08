@@ -35,11 +35,22 @@ function AuthNavLinks() {
   }
 
   if (query.data) {
+    const isOrganiser =
+      query.data.roles.includes('ORGANISER') ||
+      query.data.roles.includes('ADMIN');
     return (
-      <Link href="/account" className="nav-cta">
-        {query.data.profile?.displayName ?? 'Account'}{' '}
-        <span aria-hidden="true">↗</span>
-      </Link>
+      <span className="auth-nav-group">
+        {isOrganiser && (
+          <>
+            <Link href="/events/manage">My events</Link>
+            <Link href="/events/new">Host meal</Link>
+          </>
+        )}
+        <Link href="/account" className="nav-cta">
+          {query.data.profile?.displayName ?? 'Account'}{' '}
+          <span aria-hidden="true">↗</span>
+        </Link>
+      </span>
     );
   }
 
