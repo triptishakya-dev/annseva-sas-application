@@ -12,6 +12,7 @@ export default function Home() {
           AnnaConnect<span className="brand-dot">.</span>
         </Link>
         <nav aria-label="Main navigation">
+          <Link href="/discover">Discover food</Link>
           <a href="#mission">Our mission</a>
           <a href="#foundation">Project status</a>
           <Link href="/api-status">Service health</Link>
@@ -34,9 +35,9 @@ export default function Home() {
               around you.
             </p>
             <div className="hero-actions">
-              <a href="#foundation" className="primary">
-                Explore the platform <span aria-hidden="true">↗</span>
-              </a>
+              <Link href="/discover" className="primary">
+                Find free food near you <span aria-hidden="true">↗</span>
+              </Link>
               <Link href="/events/new" className="nav-cta">
                 Host a Bhandara / meal <span aria-hidden="true">↗</span>
               </Link>
@@ -88,9 +89,8 @@ export default function Home() {
               </h2>
             </div>
             <p>
-              Foundation, authentication, and event management are active.
-              <br />
-              Discovery maps and live updates are coming next.
+              Foundation, authentication, event management, and PostGIS
+              discovery are active. Live updates and dashboards are next.
             </p>
           </div>
           <div className="cards">
@@ -130,7 +130,7 @@ export default function Home() {
           AnnaConnect.
         </Link>
         <p>Good food. Shared freely. Found easily.</p>
-        <span>Phase 3 · Event Management</span>
+        <span>Phase 4 · Discovery</span>
       </footer>
     </>
   );
