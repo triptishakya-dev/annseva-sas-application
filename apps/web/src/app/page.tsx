@@ -33,9 +33,14 @@ export default function Home() {
               Discover Bhandaras, Langars and community food services happening
               around you.
             </p>
-            <a href="#foundation" className="primary">
-              Explore the foundation <span aria-hidden="true">↗</span>
-            </a>
+            <div className="hero-actions">
+              <a href="#foundation" className="primary">
+                Explore the platform <span aria-hidden="true">↗</span>
+              </a>
+              <Link href="/events/new" className="nav-cta">
+                Host a Bhandara / meal <span aria-hidden="true">↗</span>
+              </Link>
+            </div>
             <p className="quiet">Free to discover. Built for everyone.</p>
           </div>
           <div
@@ -83,9 +88,9 @@ export default function Home() {
               </h2>
             </div>
             <p>
-              Phase 1 establishes the infrastructure.
+              Foundation, authentication, and event management are active.
               <br />
-              Food discovery and accounts are coming in later phases.
+              Discovery maps and live updates are coming next.
             </p>
           </div>
           <div className="cards">
@@ -125,7 +130,7 @@ export default function Home() {
           AnnaConnect.
         </Link>
         <p>Good food. Shared freely. Found easily.</p>
-        <span>Phase 1 · Foundation</span>
+        <span>Phase 3 · Event Management</span>
       </footer>
     </>
   );
