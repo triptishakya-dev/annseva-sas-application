@@ -5,6 +5,12 @@ import {
   isSameOriginRequest,
 } from '@/lib/auth-bff';
 
+export async function GET(request: NextRequest) {
+  const qs = request.nextUrl.searchParams.toString();
+  const path = qs ? `/api/v1/events?${qs}` : '/api/v1/events';
+  return forwardJsonProxy(request, path);
+}
+
 export async function POST(request: NextRequest) {
   if (!isSameOriginRequest(request)) return csrfForbiddenResponse();
   let body: unknown;
