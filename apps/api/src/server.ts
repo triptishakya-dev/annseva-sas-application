@@ -2,21 +2,33 @@ import { createApp } from './app';
 import { parseEnv } from './config/env';
 import { createAuthService } from './services/auth';
 import { createPrismaAuthStore } from './services/auth-store';
+import { createEventService } from './services/events';
+import { createPrismaEventStore } from './services/event-store';
 import { createDependencies } from './services/health';
+import { createS3StorageService } from './services/storage';
 
 const env = parseEnv(process.env);
 const dependencies = createDependencies(env);
+const storage = createS3StorageService(env);
 const authService = createAuthService({
   store: createPrismaAuthStore(),
   jwtSecret: env.JWT_ACCESS_SECRET,
   accessTokenTtlSeconds: env.ACCESS_TOKEN_TTL_SECONDS,
   refreshTokenTtlDays: env.REFRESH_TOKEN_TTL_DAYS,
 });
+const eventService = createEventService({
+  store: createPrismaEventStore(),
+  storage,
+});
 const app = createApp({
   origin: env.WEB_ORIGIN,
   health: dependencies.health,
   auth: {
     service: authService,
+    jwtSecret: env.JWT_ACCESS_SECRET,
+  },
+  events: {
+    service: eventService,
     jwtSecret: env.JWT_ACCESS_SECRET,
   },
 });
@@ -30,6 +42,7 @@ function stop() {
   const timeout = setTimeout(() => process.exit(1), 10_000).unref();
   server.close(async () => {
     await dependencies.close();
+    storage.close();
     clearTimeout(timeout);
     process.exit(0);
   });
