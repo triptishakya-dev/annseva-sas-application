@@ -1,9 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   ALLOWED_EVENT_IMAGE_MIME_TYPES,
   MAX_EVENT_IMAGE_BYTES,
   MAX_EVENT_IMAGES,
   type CreateEventInput,
+  type DiscoveredEvent,
+  type DiscoverEventsQuery,
   type EventCategory,
   type EventImage,
   type EventRecord,
@@ -12,6 +14,7 @@ import {
 } from '@annaconnect/shared';
 import { AppError } from '../errors';
 import type {
+  DiscoveredStoredEvent,
   EventStore,
   StoredEventImage,
   StoredEventRecord,
@@ -46,6 +49,15 @@ function toPublicEvent(event: StoredEventRecord): EventRecord {
   return {
     ...rest,
     images: images.map(toPublicImage),
+  };
+}
+
+function toPublicDiscoveredEvent(entry: DiscoveredStoredEvent): DiscoveredEvent {
+  return {
+    ...toPublicEvent(entry.event),
+    distanceKm: entry.distanceKm,
+    isFavourited: entry.isFavourited,
+    favouriteCount: entry.favouriteCount,
   };
 }
 
@@ -169,7 +181,8 @@ export function createEventService(options: {
   async function getEvent(
     eventId: string,
     actor?: EventActor,
-  ): Promise<EventRecord> {
+    viewerKey?: string,
+  ): Promise<DiscoveredEvent> {
     const event = await options.store.findEventById(eventId);
     if (!event) {
       throw new EventError(404, 'EVENT_NOT_FOUND', 'Event not found.');
@@ -179,7 +192,75 @@ export function createEventService(options: {
     if (!isPublic && (!actor || !canManageEvent(event, actor))) {
       throw new EventError(404, 'EVENT_NOT_FOUND', 'Event not found.');
     }
-    return toPublicEvent(event);
+
+    if (isPublic && (actor?.userId || viewerKey)) {
+      const hashInput = actor?.userId
+        ? `user:${actor.userId}`
+        : `anon:${viewerKey}`;
+      const viewerHash = createHash('sha256').update(hashInput).digest('hex');
+      await options.store
+        .recordEventView(eventId, viewerHash)
+        .catch(() => undefined);
+    }
+
+    const fav = await options.store.getFavouriteStatus(eventId, actor?.userId);
+    return {
+      ...toPublicEvent(event),
+      distanceKm: null,
+      isFavourited: fav.isFavourited,
+      favouriteCount: fav.favouriteCount,
+    };
+  }
+
+  async function discoverEvents(
+    query: DiscoverEventsQuery,
+    actor?: EventActor,
+  ): Promise<DiscoveredEvent[]> {
+    const rows = await options.store.discoverEvents({
+      ...query,
+      viewerUserId: actor?.userId,
+    });
+    return rows.map(toPublicDiscoveredEvent);
+  }
+
+  async function favouriteEvent(
+    eventId: string,
+    actor: EventActor,
+  ): Promise<{ isFavourited: true; favouriteCount: number }> {
+    const event = await options.store.findEventById(eventId);
+    if (!event) {
+      throw new EventError(404, 'EVENT_NOT_FOUND', 'Event not found.');
+    }
+    const isPublic =
+      event.status === 'PUBLISHED' || event.status === 'COMPLETED';
+    if (!isPublic && !canManageEvent(event, actor)) {
+      throw new EventError(404, 'EVENT_NOT_FOUND', 'Event not found.');
+    }
+    const favouriteCount = await options.store.addFavourite(
+      eventId,
+      actor.userId,
+    );
+    return { isFavourited: true, favouriteCount };
+  }
+
+  async function unfavouriteEvent(
+    eventId: string,
+    actor: EventActor,
+  ): Promise<{ isFavourited: false; favouriteCount: number }> {
+    const event = await options.store.findEventById(eventId);
+    if (!event) {
+      throw new EventError(404, 'EVENT_NOT_FOUND', 'Event not found.');
+    }
+    const favouriteCount = await options.store.removeFavourite(
+      eventId,
+      actor.userId,
+    );
+    return { isFavourited: false, favouriteCount };
+  }
+
+  async function listFavourites(actor: EventActor): Promise<DiscoveredEvent[]> {
+    const rows = await options.store.listFavouriteEvents(actor.userId);
+    return rows.map(toPublicDiscoveredEvent);
   }
 
   async function updateEvent(
@@ -457,9 +538,13 @@ export function createEventService(options: {
 
   return {
     listCategories,
+    discoverEvents,
     createEvent,
     listMyEvents,
     getEvent,
+    favouriteEvent,
+    unfavouriteEvent,
+    listFavourites,
     updateEvent,
     publishEvent,
     cancelEvent,
