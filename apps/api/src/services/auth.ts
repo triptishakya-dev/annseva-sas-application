@@ -6,6 +6,7 @@ import type {
   RegisterInput,
 } from '@annaconnect/shared';
 import type { AuthStore, StoredUserRecord } from './auth-store';
+import { AppError } from '../errors';
 import { hashPassword, verifyPassword } from './password';
 import {
   generateRefreshToken,
@@ -13,16 +14,7 @@ import {
   signAccessToken,
 } from './tokens';
 
-export class AuthError extends Error {
-  constructor(
-    public readonly status: number,
-    public readonly code: string,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'AuthError';
-  }
-}
+export class AuthError extends AppError {}
 
 function toPublicUser(user: StoredUserRecord): AuthUser {
   const { passwordHash: _ignored, ...publicUser } = user;
