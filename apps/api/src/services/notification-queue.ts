@@ -1,5 +1,6 @@
 import type { NotificationType } from '@annaconnect/shared';
 import { Queue, Worker } from 'bullmq';
+import IORedis from 'ioredis';
 
 export type NotificationJobPayload = {
   userIds: string[];
@@ -26,28 +27,28 @@ export function createInlineNotificationDispatcher(
   };
 }
 
-function parseRedisConnection(redisUrl: string) {
-  const parsed = new URL(redisUrl);
-  return {
-    host: parsed.hostname,
-    port: parsed.port ? Number(parsed.port) : 6379,
-    ...(parsed.username ? { username: decodeURIComponent(parsed.username) } : {}),
-    ...(parsed.password ? { password: decodeURIComponent(parsed.password) } : {}),
-    ...(parsed.protocol === 'rediss:' ? { tls: {} } : {}),
-    maxRetriesPerRequest: null as null,
-  };
-}
-
 /** Create a Redis-backed BullMQ queue + worker for asynchronous notification delivery. */
 export function createBullMqNotificationDispatcher(options: {
   redisUrl: string;
   onProcess: (job: NotificationJobPayload) => Promise<void>;
 }): NotificationDispatcher {
-  const connection = parseRedisConnection(options.redisUrl);
   const queueName = 'annaconnect-notifications';
+  const queueConnection = new IORedis(options.redisUrl, {
+    maxRetriesPerRequest: null,
+  });
+  const workerConnection = new IORedis(options.redisUrl, {
+    maxRetriesPerRequest: null,
+  });
+
+  queueConnection.on('error', () => {
+    /* Readiness reports Redis errors without logging credentials. */
+  });
+  workerConnection.on('error', () => {
+    /* Readiness reports Redis errors without logging credentials. */
+  });
 
   const queue = new Queue<NotificationJobPayload>(queueName, {
-    connection,
+    connection: queueConnection,
     defaultJobOptions: {
       attempts: 3,
       backoff: { type: 'exponential', delay: 2000 },
@@ -61,11 +62,11 @@ export function createBullMqNotificationDispatcher(options: {
     async (job) => {
       await options.onProcess(job.data);
     },
-    { connection, concurrency: 5 },
+    { connection: workerConnection, concurrency: 5 },
   );
 
   queue.on('error', () => {
-    /* Readiness and logs surface Redis errors without leaking credentials. */
+    /* Prevent unhandled error crashes during transient Redis restarts. */
   });
   worker.on('error', () => {
     /* Prevent unhandled error crashes during transient Redis restarts. */
@@ -78,6 +79,10 @@ export function createBullMqNotificationDispatcher(options: {
     },
     async close() {
       await Promise.allSettled([worker.close(), queue.close()]);
+      await Promise.allSettled([
+        workerConnection.quit(),
+        queueConnection.quit(),
+      ]);
     },
   };
 }
