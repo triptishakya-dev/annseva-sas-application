@@ -81,6 +81,8 @@ const dashboardService = createDashboardService(
 const app = createApp({
   origin: env.WEB_ORIGIN,
   health: dependencies.health,
+  trustProxy: env.TRUST_PROXY,
+  metricsToken: env.METRICS_TOKEN,
   auth: {
     service: authService,
     jwtSecret: env.JWT_ACCESS_SECRET,
