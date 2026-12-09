@@ -129,12 +129,20 @@ function AccountDetails() {
 
       {(user.roles.includes('ORGANISER') || user.roles.includes('ADMIN')) && (
         <div className="wizard-submit-buttons">
-          <Link href="/events/new" className="auth-submit">
+          <Link href="/dashboard" className="auth-submit">
+            Organiser dashboard
+          </Link>
+          <Link href="/events/new" className="nav-cta">
             + Host a meal
           </Link>
           <Link href="/events/manage" className="nav-cta">
             Manage my events
           </Link>
+          {user.roles.includes('ADMIN') && (
+            <Link href="/admin" className="nav-cta">
+              Admin moderation
+            </Link>
+          )}
         </div>
       )}
     </section>
