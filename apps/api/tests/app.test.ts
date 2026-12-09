@@ -51,4 +51,26 @@ describe('foundation API', () => {
       expect(String(error)).not.toContain('private');
     }
   });
+  it('exposes Prometheus metrics and enforces optional METRICS_TOKEN', async () => {
+    await request(app).get('/api/v1/health/live');
+    const metricsRes = await request(app).get('/metrics');
+    expect(metricsRes.status).toBe(200);
+    expect(metricsRes.headers['content-type']).toContain('text/plain');
+    expect(metricsRes.text).toContain('annaconnect_http_requests_total');
+    expect(metricsRes.text).toContain('annaconnect_process_uptime_seconds');
+
+    const protectedApp = createApp({
+      origin: 'http://localhost:3200',
+      health: async () => health,
+      metricsToken: 'prometheus-scrape-secret-token-32',
+    });
+    expect((await request(protectedApp).get('/metrics')).status).toBe(401);
+    expect(
+      (
+        await request(protectedApp)
+          .get('/metrics')
+          .set('Authorization', 'Bearer prometheus-scrape-secret-token-32')
+      ).status,
+    ).toBe(200);
+  });
 });
