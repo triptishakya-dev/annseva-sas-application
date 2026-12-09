@@ -981,3 +981,7 @@ footer > span {
   color: var(--ink);
   font: inherit;
 }
+.notif-unread {
+  border-color: var(--orange);
+  background: #fff7f3;
+}
