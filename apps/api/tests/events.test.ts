@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import type { DiscoverEventsQuery, EventCategory } from '@annaconnect/shared';
+import type {
+  AvailabilityUpdateRecord,
+  DiscoverEventsQuery,
+  EventCategory,
+  VisitorReportRecord,
+} from '@annaconnect/shared';
 import { createApp } from '../src/app';
 import { createEventService } from '../src/services/events';
 import type {
@@ -11,6 +16,11 @@ import type {
   StoredEventImage,
   StoredEventRecord,
 } from '../src/services/event-store';
+import type {
+  AvailabilityBroadcastPayload,
+  RealtimeHub,
+  VisitorReportBroadcastPayload,
+} from '../src/services/realtime';
 import type { StorageService } from '../src/services/storage';
 import { signAccessToken } from '../src/services/tokens';
 
@@ -43,6 +53,8 @@ function createMemoryEventStore(
   const events = new Map<string, StoredEventRecord>();
   const favourites = new Map<string, Set<string>>();
   const views = new Set<string>();
+  const availabilityUpdates = new Map<string, AvailabilityUpdateRecord[]>();
+  const visitorReports = new Map<string, VisitorReportRecord[]>();
 
   return {
     async listCategories() {
@@ -204,6 +216,60 @@ function createMemoryEventStore(
     async recordEventView(eventId, viewerHash) {
       views.add(`${eventId}:${viewerHash}`);
     },
+    async updateAvailability(input) {
+      const existing = events.get(input.eventId);
+      if (!existing) return null;
+      const nowIso = new Date().toISOString();
+      const updated: StoredEventRecord = {
+        ...existing,
+        availability: input.availability,
+        remainingServings: input.remainingServings,
+        availabilityUpdatedAt: nowIso,
+        updatedAt: nowIso,
+      };
+      events.set(input.eventId, updated);
+      const update: AvailabilityUpdateRecord = {
+        id: randomUUID(),
+        eventId: input.eventId,
+        actorId: input.actorId,
+        actorName: 'Organiser',
+        availability: input.availability,
+        remainingServings: input.remainingServings,
+        createdAt: nowIso,
+      };
+      const list = availabilityUpdates.get(input.eventId) ?? [];
+      list.unshift(update);
+      availabilityUpdates.set(input.eventId, list);
+      return { event: updated, update };
+    },
+    async findRecentVisitorReport(eventId, userId, since) {
+      const list = visitorReports.get(eventId) ?? [];
+      const match = list.find(
+        (r) =>
+          r.userId === userId && new Date(r.createdAt).getTime() >= since.getTime(),
+      );
+      return match ? { createdAt: new Date(match.createdAt) } : null;
+    },
+    async createVisitorReport(input) {
+      const report: VisitorReportRecord = {
+        id: randomUUID(),
+        eventId: input.eventId,
+        userId: input.userId,
+        reporterName: 'Community visitor',
+        availability: input.availability,
+        createdAt: new Date().toISOString(),
+      };
+      const list = visitorReports.get(input.eventId) ?? [];
+      list.unshift(report);
+      visitorReports.set(input.eventId, list);
+      return report;
+    },
+    async listAvailabilityFeed(eventId) {
+      return {
+        updates: [...(availabilityUpdates.get(eventId) ?? [])],
+        visitorReports: [...(visitorReports.get(eventId) ?? [])],
+      };
+    },
     async updateEvent(eventId, input) {
       const existing = events.get(eventId);
       if (!existing) return null;
@@ -329,7 +395,18 @@ function buildTestHarness() {
     },
   ]);
   const storage = createMemoryStorage();
-  const service = createEventService({ store, storage });
+  const emittedAvailability: AvailabilityBroadcastPayload[] = [];
+  const emittedReports: VisitorReportBroadcastPayload[] = [];
+  const realtime: RealtimeHub = {
+    emitAvailabilityUpdated(payload) {
+      emittedAvailability.push(payload);
+    },
+    emitVisitorReportAdded(payload) {
+      emittedReports.push(payload);
+    },
+    async close() {},
+  };
+  const service = createEventService({ store, storage, realtime });
   const app = createApp({
     origin: 'http://localhost:3200',
     health: async () => ({
@@ -356,7 +433,14 @@ function buildTestHarness() {
     900,
   );
 
-  return { app, org1Token, org2Token, userToken };
+  return {
+    app,
+    org1Token,
+    org2Token,
+    userToken,
+    emittedAvailability,
+    emittedReports,
+  };
 }
 
 const samplePayload = {
@@ -620,6 +704,80 @@ describe('Phase 3 event management API', () => {
     expect(favRemove.body.data).toEqual({
       isFavourited: false,
       favouriteCount: 0,
+    });
+  });
+
+  it('tracks Phase 5 availability history, emits realtime events, and isolates visitor reports', async () => {
+    const {
+      app,
+      org1Token,
+      org2Token,
+      userToken,
+      emittedAvailability,
+      emittedReports,
+    } = buildTestHarness();
+
+    const futureStart = new Date(Date.now() + 30 * 60_000).toISOString();
+    const futureEnd = new Date(Date.now() + 3 * 60 * 60_000).toISOString();
+
+    const created = await request(app)
+      .post('/api/v1/events')
+      .set('Authorization', `Bearer ${org1Token}`)
+      .send({
+        ...samplePayload,
+        startsAt: futureStart,
+        endsAt: futureEnd,
+        publishNow: true,
+      });
+    expect(created.status).toBe(201);
+    const eventId = created.body.data.event.id as string;
+
+    // Non-owner organiser cannot update availability
+    const forbiddenUpdate = await request(app)
+      .post(`/api/v1/events/${eventId}/availability`)
+      .set('Authorization', `Bearer ${org2Token}`)
+      .send({ availability: 'LIMITED', remainingServings: 20 });
+    expect(forbiddenUpdate.status).toBe(403);
+
+    // Owner updates availability and servings
+    const updated = await request(app)
+      .post(`/api/v1/events/${eventId}/availability`)
+      .set('Authorization', `Bearer ${org1Token}`)
+      .send({ availability: 'LIMITED', remainingServings: 35 });
+    expect(updated.status).toBe(200);
+    expect(updated.body.data.event.availability).toBe('LIMITED');
+    expect(updated.body.data.event.remainingServings).toBe(35);
+    expect(emittedAvailability).toHaveLength(1);
+    expect(emittedAvailability[0]?.eventId).toBe(eventId);
+
+    // Visitor submits confirmation — must NOT overwrite organiser's LIMITED/35 status
+    const confirmRes = await request(app)
+      .post(`/api/v1/events/${eventId}/confirmations`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ availability: 'FINISHED' });
+    expect(confirmRes.status).toBe(201);
+    expect(emittedReports).toHaveLength(1);
+
+    // Cooldown rejects immediate duplicate confirmation from same user
+    const duplicateConfirm = await request(app)
+      .post(`/api/v1/events/${eventId}/confirmations`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ availability: 'FINISHED' });
+    expect(duplicateConfirm.status).toBe(429);
+
+    // Feed shows organiser's official LIMITED status + history + visitor summary
+    const feed = await request(app).get(`/api/v1/events/${eventId}/availability`);
+    expect(feed.status).toBe(200);
+    expect(feed.body.data.availability).toBe('LIMITED');
+    expect(feed.body.data.remainingServings).toBe(35);
+    expect(feed.body.data.isFresh).toBe(true);
+    expect(feed.body.data.updates).toHaveLength(1);
+    expect(feed.body.data.visitorReports).toHaveLength(1);
+    expect(feed.body.data.recentVisitorSummary).toEqual({
+      available: 0,
+      limited: 0,
+      finished: 1,
+      total: 1,
     });
   });
 });
