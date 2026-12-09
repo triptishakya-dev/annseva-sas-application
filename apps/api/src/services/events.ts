@@ -86,6 +86,24 @@ function canManageEvent(event: StoredEventRecord, actor: EventActor): boolean {
   );
 }
 
+export type EventNotificationHooks = {
+  notifyNearbyEvent(input: {
+    eventId: string;
+    title: string;
+    city: string;
+  }): Promise<void>;
+  notifyAvailabilityChanged(input: {
+    eventId: string;
+    title: string;
+    availability: string;
+    remainingServings: number;
+  }): Promise<void>;
+  notifyEventCancelled(input: {
+    eventId: string;
+    title: string;
+  }): Promise<void>;
+};
+
 export type EventService = ReturnType<typeof createEventService>;
 
 /** Create event lifecycle, menu, availability, and private S3 image service. */
@@ -93,6 +111,7 @@ export function createEventService(options: {
   store: EventStore;
   storage: StorageService;
   realtime?: RealtimeHub;
+  notifications?: EventNotificationHooks;
 }) {
   const realtime = options.realtime ?? createNoopRealtimeHub();
   async function findOwnedEvent(
@@ -179,6 +198,16 @@ export function createEventService(options: {
       contactPhone: input.contactPhone ?? null,
       foodItems: input.foodItems,
     });
+
+    if (created.status === 'PUBLISHED') {
+      void options.notifications
+        ?.notifyNearbyEvent({
+          eventId: created.id,
+          title: created.title,
+          city: created.city,
+        })
+        .catch(() => undefined);
+    }
 
     return toPublicEvent(created);
   }
@@ -356,6 +385,14 @@ export function createEventService(options: {
       availabilityUpdatedAt:
         publicEvent.availabilityUpdatedAt ?? new Date().toISOString(),
     });
+    void options.notifications
+      ?.notifyAvailabilityChanged({
+        eventId: publicEvent.id,
+        title: publicEvent.title,
+        availability: publicEvent.availability,
+        remainingServings: publicEvent.remainingServings,
+      })
+      .catch(() => undefined);
     return { event: publicEvent, update: result.update };
   }
 
@@ -520,6 +557,13 @@ export function createEventService(options: {
     if (!updated) {
       throw new EventError(404, 'EVENT_NOT_FOUND', 'Event not found.');
     }
+    void options.notifications
+      ?.notifyNearbyEvent({
+        eventId: updated.id,
+        title: updated.title,
+        city: updated.city,
+      })
+      .catch(() => undefined);
     return toPublicEvent(updated);
   }
 
@@ -546,6 +590,12 @@ export function createEventService(options: {
     if (!updated) {
       throw new EventError(404, 'EVENT_NOT_FOUND', 'Event not found.');
     }
+    void options.notifications
+      ?.notifyEventCancelled({
+        eventId: updated.id,
+        title: updated.title,
+      })
+      .catch(() => undefined);
     return toPublicEvent(updated);
   }
 
