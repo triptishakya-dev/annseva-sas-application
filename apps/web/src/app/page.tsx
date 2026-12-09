@@ -89,8 +89,8 @@ export default function Home() {
               </h2>
             </div>
             <p>
-              Core platform workflows are active: auth, event management,
-              discovery, live updates, dashboards, and notifications.
+              All 9 phases are live: auth, event wizard, PostGIS discovery,
+              Socket.IO updates, dashboards, alerts, and deployment hardening.
             </p>
           </div>
           <div className="cards">
@@ -130,7 +130,7 @@ export default function Home() {
           AnnaConnect.
         </Link>
         <p>Good food. Shared freely. Found easily.</p>
-        <span>Phase 7 · Notifications</span>
+        <span>Phases 1–9 · Production Ready</span>
       </footer>
     </>
   );
