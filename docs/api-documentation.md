@@ -1,14 +1,67 @@
-# Phase 1 API
+# AnnaConnect API Documentation
 
-Base URL: http://localhost:4200/api/v1 . Only health endpoints exist in Phase 1. Domain APIs begin in Phase 2 and later.
+Base URL: `http://localhost:4200/api/v1` (plus `GET /metrics` at the API root).
 
-| Endpoint          | Purpose                            | Response                        |
-| ----------------- | ---------------------------------- | ------------------------------- |
-| GET /health/live  | Process liveness                   | 200                             |
-| GET /health/ready | PostGIS, Redis PING, S3 HeadBucket | 200 if all ready; 503 otherwise |
+Success envelope: `{ "data": ..., "requestId": "uuid" }`  
+Error envelope: `{ "error": { "code": "...", "message": "..." }, "requestId": "uuid" }`  
+Correlation header: `X-Request-Id`
 
-Success envelope: `{ "data": ..., "requestId": "uuid" }`. Error envelope: `{ "error": { "code": "NOT_FOUND", "message": "Route not found." }, "requestId": "uuid" }`. Request ID is also sent as X-Request-Id.
+## Health & Observability
 
-Readiness includes booleans for database, redis and storage, without raw upstream errors. CORS permits the configured web origin. JSON is limited to 64 KB; request limits are 120 requests/minute/IP per process. Reverse proxies must receive an explicit trusted-proxy configuration before deployment. Do not globally enable trust proxy.
+| Endpoint | Auth | Purpose |
+| --- | --- | --- |
+| `GET /api/v1/health/live` | Public | Process liveness (`200`) |
+| `GET /api/v1/health/ready` | Public | Checks PostGIS, Redis `PING`, and S3 `HeadBucket` (`200` / `503`) |
+| `GET /metrics` | Optional `METRICS_TOKEN` Bearer | Prometheus exposition metrics (`http_requests_total`, duration histogram, uptime, RSS) |
 
-The web exposes GET /health for its own liveness and GET /api/health as a server-side readiness proxy. Domain OpenAPI documentation will be added alongside implemented routes, rather than advertising unimplemented endpoints.
+Web health endpoints: `GET /health` (Next.js liveness) and `GET /api/health` (server-side API readiness proxy).
+
+## Authentication & RBAC (`/api/v1/auth`)
+
+- `POST /auth/register` — Register `USER` or `ORGANISER` (rejects `ADMIN` self-registration).
+- `POST /auth/login` — Authenticate email/password and issue access JWT + refresh token.
+- `POST /auth/refresh` — Rotate refresh token; revokes token family on reuse.
+- `POST /auth/logout` — Revoke current refresh token.
+- `POST /auth/logout-all` — Revoke all active refresh tokens for the authenticated user.
+- `GET /auth/me` — Return authenticated user profile, roles, and organiser status.
+
+## Events, Discovery, Images & Availability (`/api/v1/events`)
+
+- `GET /events` — Parameterized PostGIS radius search (`latitude`, `longitude`, `radiusKm`) and filters (`q`, `city`, `categorySlug`, `diet`, `availability`, `includeDemo`, `includeCompleted`, `limit`).
+- `GET /events/categories` — List seeded event categories.
+- `GET /events/mine` — (`ORGANISER` / `ADMIN`) List events owned by the signed-in organiser.
+- `GET /events/favourites` — (`USER`+) List saved favourite events.
+- `POST /events` — (`ORGANISER` / `ADMIN`) Create draft or published event with menu items and coordinates.
+- `GET /events/:id` — Get public event details (or owner draft) and log deduplicated daily view.
+- `PATCH /events/:id` — (`ORGANISER` owner / `ADMIN`) Update event details, coordinates, servings, or menu.
+- `POST /events/:id/publish` — (`ORGANISER` owner / `ADMIN`) Publish a draft event and enqueue nearby alerts.
+- `POST /events/:id/cancel` — (`ORGANISER` owner / `ADMIN`) Cancel an event and notify watchers.
+- `POST /events/:id/images` — (`ORGANISER` owner / `ADMIN`) Upload `JPEG`/`PNG`/`WebP` (`<= 5 MB`) with magic-byte verification to private S3 storage.
+- `GET /events/:id/images/:imageId` — Stream event photo (`PUBLISHED`/`COMPLETED` public; `DRAFT` owner-only).
+- `DELETE /events/:id/images/:imageId` — (`ORGANISER` owner / `ADMIN`) Remove photo from DB and S3.
+- `POST /events/:id/favourite` & `DELETE /events/:id/favourite` — Toggle user favourite.
+- `GET /events/:id/availability` — Get current status, `isFresh` (30m TTL + `PUBLISHED` + `endsAt > now`), organiser history, and recent visitor summary.
+- `POST /events/:id/availability` — (`ORGANISER` owner / `ADMIN`) Record `EventAvailabilityUpdate`, broadcast over Socket.IO, and notify watchers.
+- `POST /events/:id/confirmations` — (`USER`+) Submit community visitor report (5-minute cooldown; never overwrites organiser availability).
+- `POST /events/:id/reports` — (`USER`+) Flag an event for moderator review.
+
+## Socket.IO Realtime Events
+
+- Rooms: `discover:join` / `discover:leave`, `event:join` / `event:leave` (validated UUID).
+- Server broadcasts: `availability:updated`, `availability:visitor-report`.
+
+## Dashboards & Admin Moderation (`/api/v1/dashboard`, `/api/v1/admin`)
+
+- `GET /dashboard/organiser` — (`ORGANISER` / `ADMIN`) Per-event views, favourites, updates, open reports, and totals.
+- `POST /dashboard/organiser/verification` — (`ORGANISER` / `ADMIN`) Submit organiser verification evidence.
+- `GET /admin/overview` — (`ADMIN`) Platform metrics and recent `AdminAuditLog` entries.
+- `GET /admin/verifications` & `POST /admin/verifications/:id/review` — (`ADMIN`) Approve or reject organiser verification.
+- `GET /admin/reports` & `POST /admin/reports/:id/moderate` — (`ADMIN`) Resolve or dismiss reports (with optional event cancellation).
+- `GET /admin/users` & `PATCH /admin/users/:id/status` — (`ADMIN`) List users and suspend/reactivate accounts.
+
+## Notifications (`/api/v1/notifications`)
+
+- `GET /notifications` — List in-app alerts and unread count (`?unreadOnly=true`).
+- `POST /notifications/:id/read` & `POST /notifications/read-all` — Mark alert(s) read.
+- `GET /notifications/preferences` & `PATCH /notifications/preferences` — Manage `inApp`, `email`, `nearbyEvents`, `availabilityChanges`, and `city`.
+- `GET /notifications/devices`, `POST /notifications/devices`, `DELETE /notifications/devices/:id` — Manage push device tokens.
