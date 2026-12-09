@@ -22,6 +22,8 @@ const schema = z.object({
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
   EMAIL_WEBHOOK_URL: z.string().url().optional(),
   EMAIL_FROM: z.string().email().optional(),
+  TRUST_PROXY: z.string().trim().min(1).optional(),
+  METRICS_TOKEN: z.string().min(16).optional(),
 });
 export function parseEnv(input: NodeJS.ProcessEnv) {
   const result = schema.safeParse(input);
