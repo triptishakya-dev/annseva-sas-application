@@ -18,6 +18,7 @@ export const config = {
     '/account/:path*',
     '/dashboard/:path*',
     '/admin/:path*',
+    '/notifications/:path*',
     '/events/new',
     '/events/manage',
     '/events/:id/edit',
