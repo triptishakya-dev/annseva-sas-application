@@ -20,6 +20,8 @@ const schema = z.object({
     .max(86_400)
     .default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
+  EMAIL_WEBHOOK_URL: z.string().url().optional(),
+  EMAIL_FROM: z.string().email().optional(),
 });
 export function parseEnv(input: NodeJS.ProcessEnv) {
   const result = schema.safeParse(input);
