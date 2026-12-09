@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
   coordinatesSchema,
+  createEventReportSchema,
   createEventSchema,
   discoverEventsQuerySchema,
   isAvailabilityFresh,
   isEventAvailabilityLive,
   loginSchema,
+  moderateReportSchema,
   registerSchema,
+  reviewVerificationSchema,
+  submitVerificationSchema,
   updateAvailabilitySchema,
   updateEventSchema,
+  updateUserStatusSchema,
   visitorConfirmationSchema,
 } from './index';
 
@@ -208,5 +213,41 @@ describe('event management contracts', () => {
         now,
       }),
     ).toBe(false);
+  });
+
+  it('validates Phase 6 moderation, verification, and report payloads', () => {
+    expect(
+      createEventReportSchema.safeParse({
+        reason: 'Location appears closed earlier than posted schedule.',
+      }).success,
+    ).toBe(true);
+    expect(
+      createEventReportSchema.safeParse({ reason: 'short' }).success,
+    ).toBe(false);
+
+    expect(
+      submitVerificationSchema.safeParse({
+        evidenceNote: 'Registered trust certificate #12345.',
+      }).success,
+    ).toBe(true);
+
+    expect(
+      reviewVerificationSchema.safeParse({
+        status: 'APPROVED',
+        reviewNote: 'Verified registration details.',
+      }).success,
+    ).toBe(true);
+
+    expect(
+      moderateReportSchema.safeParse({
+        status: 'RESOLVED',
+        resolution: 'Cancelled duplicate event listing.',
+        cancelEvent: true,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      updateUserStatusSchema.safeParse({ status: 'SUSPENDED' }).success,
+    ).toBe(true);
   });
 });
