@@ -1,0 +1,42 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: annaconnect-ingress
+  namespace: annaconnect
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "6m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - annaconnect.example.com
+      secretName: annaconnect-tls
+  rules:
+    - host: annaconnect.example.com
+      http:
+        paths:
+          - path: /api/v1
+            pathType: Prefix
+            backend:
+              service:
+                name: annaconnect-api
+                port:
+                  number: 4200
+          - path: /socket.io
+            pathType: Prefix
+            backend:
+              service:
+                name: annaconnect-api
+                port:
+                  number: 4200
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: annaconnect-web
+                port:
+                  number: 3200
