@@ -49,6 +49,7 @@ function AuthNavLinks() {
           </>
         )}
         {isAdmin && <Link href="/admin">Admin</Link>}
+        <Link href="/notifications">Alerts</Link>
         <Link href="/account" className="nav-cta">
           {query.data.profile?.displayName ?? 'Account'}{' '}
           <span aria-hidden="true">↗</span>
