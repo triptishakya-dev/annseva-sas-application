@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useCallback, useState, type FormEvent } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import {
@@ -9,13 +9,18 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import type { Diet, DiscoverEventsQuery } from '@annaconnect/shared';
+import {
+  isEventAvailabilityLive,
+  type Diet,
+  type DiscoverEventsQuery,
+} from '@annaconnect/shared';
 import { fetchCurrentUser } from '@/lib/auth-client';
 import {
   discoverEventsRequest,
   fetchEventCategories,
   setEventFavouriteRequest,
 } from '@/lib/events-client';
+import { useDiscoverRealtime } from '@/lib/realtime-client';
 import { EventMap } from '@/components/event-map';
 
 export function DiscoverPanel() {
@@ -51,6 +56,12 @@ function DiscoverContent() {
     radiusKm: 25,
     includeDemo: false,
   });
+
+  const handleRealtimeRefresh = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['discover-events'] });
+  }, [queryClient]);
+
+  const realtimeConnected = useDiscoverRealtime(handleRealtimeRefresh);
 
   const userQuery = useQuery({
     queryKey: ['discover-me'],
@@ -282,6 +293,11 @@ function DiscoverContent() {
         </div>
 
         {geoMessage && <p className="quiet">{geoMessage}</p>}
+        {realtimeConnected && (
+          <p className="quiet">
+            <span className="live-pill">● Live updates connected</span>
+          </p>
+        )}
       </form>
 
       <EventMap events={visibleEvents} center={coords} height={380} />
@@ -308,66 +324,79 @@ function DiscoverContent() {
         </section>
       ) : (
         <div className="discover-grid">
-          {visibleEvents.map((ev) => (
-            <article key={ev.id} className="auth-card event-card">
-              {ev.images[0] && (
-                <div className="event-card-media">
-                  <Image
-                    src={ev.images[0].url}
-                    alt={ev.images[0].altText}
-                    width={600}
-                    height={320}
-                    unoptimized
-                  />
+          {visibleEvents.map((ev) => {
+            const liveFresh = isEventAvailabilityLive({
+              status: ev.status,
+              endsAt: new Date(ev.endsAt),
+              updatedAt: ev.availabilityUpdatedAt
+                ? new Date(ev.availabilityUpdatedAt)
+                : null,
+            });
+            return (
+              <article key={ev.id} className="auth-card event-card">
+                {ev.images[0] && (
+                  <div className="event-card-media">
+                    <Image
+                      src={ev.images[0].url}
+                      alt={ev.images[0].altText}
+                      width={600}
+                      height={320}
+                      unoptimized
+                    />
+                  </div>
+                )}
+
+                <div className="account-header">
+                  <p className="eyebrow">
+                    <span /> {ev.category.name.toUpperCase()} · {ev.diet}
+                  </p>
+                  <div className="wizard-submit-buttons">
+                    <span className="role-badge">{ev.availability}</span>
+                    {liveFresh && <span className="live-pill">Live &lt;30m</span>}
+                  </div>
                 </div>
-              )}
 
-              <div className="account-header">
-                <p className="eyebrow">
-                  <span /> {ev.category.name.toUpperCase()} · {ev.diet}
+                <h2>
+                  <Link href={`/events/${ev.id}`}>{ev.title}</Link>
+                </h2>
+
+                <p className="description">
+                  {ev.address}, {ev.city}, {ev.state}
                 </p>
-                <span className="role-badge">{ev.availability}</span>
-              </div>
 
-              <h2>
-                <Link href={`/events/${ev.id}`}>{ev.title}</Link>
-              </h2>
+                <p className="quiet">
+                  {new Date(ev.startsAt).toLocaleString()} ·{' '}
+                  {ev.remainingServings} servings left
+                  {ev.distanceKm !== null ? ` · ${ev.distanceKm} km away` : ''}
+                </p>
 
-              <p className="description">
-                {ev.address}, {ev.city}, {ev.state}
-              </p>
+                <div className="role-list">
+                  {ev.foodItems.slice(0, 4).map((fi) => (
+                    <span key={fi.id} className="role-badge">
+                      {fi.name}
+                    </span>
+                  ))}
+                </div>
 
-              <p className="quiet">
-                {new Date(ev.startsAt).toLocaleString()} ·{' '}
-                {ev.remainingServings} servings left
-                {ev.distanceKm !== null ? ` · ${ev.distanceKm} km away` : ''}
-              </p>
-
-              <div className="role-list">
-                {ev.foodItems.slice(0, 4).map((fi) => (
-                  <span key={fi.id} className="role-badge">
-                    {fi.name}
-                  </span>
-                ))}
-              </div>
-
-              <div className="wizard-actions">
-                <Link href={`/events/${ev.id}`} className="nav-cta">
-                  View details →
-                </Link>
-                <button
-                  type="button"
-                  className={ev.isFavourited ? 'auth-submit' : 'nav-cta'}
-                  disabled={favBusyId === ev.id}
-                  onClick={() =>
-                    void handleToggleFavourite(ev.id, ev.isFavourited)
-                  }
-                >
-                  {ev.isFavourited ? '★ Saved' : '☆ Save'} ({ev.favouriteCount})
-                </button>
-              </div>
-            </article>
-          ))}
+                <div className="wizard-actions">
+                  <Link href={`/events/${ev.id}`} className="nav-cta">
+                    View details →
+                  </Link>
+                  <button
+                    type="button"
+                    className={ev.isFavourited ? 'auth-submit' : 'nav-cta'}
+                    disabled={favBusyId === ev.id}
+                    onClick={() =>
+                      void handleToggleFavourite(ev.id, ev.isFavourited)
+                    }
+                  >
+                    {ev.isFavourited ? '★ Saved' : '☆ Save'} (
+                    {ev.favouriteCount})
+                  </button>
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
     </div>
