@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: annaconnect-config
+  namespace: annaconnect
+data:
+  NODE_ENV: production
+  PORT: "4200"
+  HOSTNAME: "0.0.0.0"
+  WEB_PORT: "3200"
+  WEB_ORIGIN: https://annaconnect.example.com
+  API_INTERNAL_URL: http://annaconnect-api:4200
+  NEXT_PUBLIC_API_URL: https://annaconnect.example.com
+  S3_REGION: us-east-1
+  S3_BUCKET: annaconnect-events
+  TRUST_PROXY: "1"
+  ACCESS_TOKEN_TTL_SECONDS: "900"
+  REFRESH_TOKEN_TTL_DAYS: "30"
