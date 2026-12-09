@@ -14,6 +14,7 @@ import {
   cancelEventRequest,
   fetchMyEvents,
   publishEventRequest,
+  updateEventAvailabilityRequest,
 } from '@/lib/events-client';
 
 export function ManageEventsPanel() {
@@ -29,6 +30,16 @@ function ManageEventsList() {
   const queryClient = useQueryClient();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [liveDrafts, setLiveDrafts] = useState<
+    Record<
+      string,
+      {
+        availability: 'AVAILABLE' | 'LIMITED' | 'FINISHED' | 'COMPLETED';
+        remainingServings: string;
+      }
+    >
+  >({});
 
   const userQuery = useQuery({
     queryKey: ['manage-me'],
@@ -68,12 +79,48 @@ function ManageEventsList() {
   async function handleCancel(id: string) {
     setBusyId(id);
     setActionError(null);
+    setActionNotice(null);
     try {
       await cancelEventRequest(id);
       await queryClient.invalidateQueries({ queryKey: ['my-events'] });
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : 'Unable to cancel event.',
+      );
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleLiveAvailabilityUpdate(
+    id: string,
+    defaultAvailability: 'AVAILABLE' | 'LIMITED' | 'FINISHED' | 'COMPLETED',
+    defaultServings: number,
+  ) {
+    const draft = liveDrafts[id] ?? {
+      availability: defaultAvailability,
+      remainingServings: String(defaultServings),
+    };
+    const servingsNum = Number(draft.remainingServings);
+    if (!Number.isInteger(servingsNum) || servingsNum < 0) {
+      setActionError('Remaining servings must be a non-negative whole number.');
+      return;
+    }
+    setBusyId(id);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      await updateEventAvailabilityRequest(id, {
+        availability: draft.availability,
+        remainingServings: servingsNum,
+      });
+      await queryClient.invalidateQueries({ queryKey: ['my-events'] });
+      setActionNotice('Live availability updated and broadcast to visitors.');
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to update live availability.',
       );
     } finally {
       setBusyId(null);
@@ -125,6 +172,11 @@ function ManageEventsList() {
       {actionError && (
         <p className="auth-error" role="alert">
           {actionError}
+        </p>
+      )}
+      {actionNotice && (
+        <p className="auth-notice" role="status">
+          {actionNotice}
         </p>
       )}
 
@@ -189,6 +241,69 @@ function ManageEventsList() {
                       />
                     </figure>
                   ))}
+                </div>
+              )}
+
+              {ev.status === 'PUBLISHED' && (
+                <div className="live-manage-bar">
+                  <select
+                    aria-label={`Live availability for ${ev.title}`}
+                    value={liveDrafts[ev.id]?.availability ?? ev.availability}
+                    onChange={(e) =>
+                      setLiveDrafts((prev) => ({
+                        ...prev,
+                        [ev.id]: {
+                          availability: e.target.value as
+                            | 'AVAILABLE'
+                            | 'LIMITED'
+                            | 'FINISHED'
+                            | 'COMPLETED',
+                          remainingServings:
+                            prev[ev.id]?.remainingServings ??
+                            String(ev.remainingServings),
+                        },
+                      }))
+                    }
+                  >
+                    <option value="AVAILABLE">Available</option>
+                    <option value="LIMITED">Limited</option>
+                    <option value="FINISHED">Finished</option>
+                    <option value="COMPLETED">Completed</option>
+                  </select>
+                  <input
+                    type="number"
+                    min={0}
+                    max={ev.estimatedServings}
+                    aria-label={`Remaining servings for ${ev.title}`}
+                    value={
+                      liveDrafts[ev.id]?.remainingServings ??
+                      String(ev.remainingServings)
+                    }
+                    onChange={(e) =>
+                      setLiveDrafts((prev) => ({
+                        ...prev,
+                        [ev.id]: {
+                          availability:
+                            prev[ev.id]?.availability ?? ev.availability,
+                          remainingServings: e.target.value,
+                        },
+                      }))
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="nav-cta"
+                    disabled={busyId === ev.id}
+                    onClick={() =>
+                      void handleLiveAvailabilityUpdate(
+                        ev.id,
+                        ev.availability,
+                        ev.remainingServings,
+                      )
+                    }
+                  >
+                    {busyId === ev.id ? 'Updating…' : 'Broadcast live update'}
+                  </button>
                 </div>
               )}
 
