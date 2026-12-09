@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import {
@@ -9,12 +9,15 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { isAvailabilityFresh } from '@annaconnect/shared';
+import { isEventAvailabilityLive } from '@annaconnect/shared';
 import { fetchCurrentUser } from '@/lib/auth-client';
 import {
+  fetchEventAvailabilityFeed,
   fetchEventById,
   setEventFavouriteRequest,
+  submitVisitorConfirmationRequest,
 } from '@/lib/events-client';
+import { useEventRealtime } from '@/lib/realtime-client';
 import { EventMap } from '@/components/event-map';
 
 export function EventDetailPanel({ eventId }: { eventId: string }) {
@@ -29,7 +32,18 @@ export function EventDetailPanel({ eventId }: { eventId: string }) {
 function EventDetailContent({ eventId }: { eventId: string }) {
   const queryClient = useQueryClient();
   const [favBusy, setFavBusy] = useState(false);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [confirmNotice, setConfirmNotice] = useState<string | null>(null);
+
+  const refreshLive = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['public-event', eventId] });
+    void queryClient.invalidateQueries({
+      queryKey: ['event-availability', eventId],
+    });
+  }, [queryClient, eventId]);
+
+  const realtimeConnected = useEventRealtime(eventId, refreshLive);
 
   const userQuery = useQuery({
     queryKey: ['detail-me'],
@@ -41,6 +55,13 @@ function EventDetailContent({ eventId }: { eventId: string }) {
   const eventQuery = useQuery({
     queryKey: ['public-event', eventId],
     queryFn: () => fetchEventById(eventId),
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+
+  const availabilityQuery = useQuery({
+    queryKey: ['event-availability', eventId],
+    queryFn: () => fetchEventAvailabilityFeed(eventId),
     retry: false,
     refetchOnWindowFocus: false,
   });
@@ -70,10 +91,40 @@ function EventDetailContent({ eventId }: { eventId: string }) {
   }
 
   const ev = eventQuery.data;
-  const fresh = ev.availabilityUpdatedAt
-    ? isAvailabilityFresh(new Date(ev.availabilityUpdatedAt))
-    : false;
+  const feed = availabilityQuery.data;
+  const fresh = isEventAvailabilityLive({
+    status: ev.status,
+    endsAt: new Date(ev.endsAt),
+    updatedAt: ev.availabilityUpdatedAt
+      ? new Date(ev.availabilityUpdatedAt)
+      : null,
+  });
   const directionsUrl = `https://www.openstreetmap.org/?mlat=${ev.latitude}&mlon=${ev.longitude}#map=16/${ev.latitude}/${ev.longitude}`;
+
+  async function handleVisitorConfirm(
+    status: 'AVAILABLE' | 'LIMITED' | 'FINISHED',
+  ) {
+    if (!userQuery.data) {
+      setActionError('Sign in to confirm current food availability.');
+      return;
+    }
+    setConfirmBusy(true);
+    setActionError(null);
+    setConfirmNotice(null);
+    try {
+      await submitVisitorConfirmationRequest(ev.id, { availability: status });
+      setConfirmNotice(
+        `Thank you! Your ${status.toLowerCase()} confirmation was recorded.`,
+      );
+      refreshLive();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to submit confirmation.',
+      );
+    } finally {
+      setConfirmBusy(false);
+    }
+  }
 
   async function handleFavouriteToggle() {
     if (!userQuery.data) {
@@ -109,8 +160,11 @@ function EventDetailContent({ eventId }: { eventId: string }) {
           <div className="wizard-submit-buttons">
             <span className="role-badge">{ev.availability}</span>
             <span className="role-badge">
-              {fresh ? 'Updated within 30m' : 'Check before travelling'}
+              {fresh ? 'Live · updated <30m' : 'Check before travelling'}
             </span>
+            {realtimeConnected && (
+              <span className="live-pill">● Live socket</span>
+            )}
           </div>
         </div>
 
@@ -218,6 +272,109 @@ function EventDetailContent({ eventId }: { eventId: string }) {
           </div>
         </section>
       )}
+
+      <section className="auth-card">
+        <h2>Live availability & community check-ins</h2>
+        <p className="quiet">
+          Official organiser status:{' '}
+          <strong>
+            {ev.availability} ({ev.remainingServings} servings remaining)
+          </strong>
+          {ev.availabilityUpdatedAt
+            ? ` · updated ${new Date(ev.availabilityUpdatedAt).toLocaleString()}`
+            : ''}
+        </p>
+
+        {ev.status === 'PUBLISHED' && (
+          <div className="availability-confirm-box">
+            <p className="description">
+              At this meal right now? Share what you see (visitor confirmations
+              never overwrite official organiser counts):
+            </p>
+            <div className="wizard-submit-buttons">
+              <button
+                type="button"
+                className="nav-cta"
+                disabled={confirmBusy}
+                onClick={() => void handleVisitorConfirm('AVAILABLE')}
+              >
+                Confirm Available
+              </button>
+              <button
+                type="button"
+                className="nav-cta"
+                disabled={confirmBusy}
+                onClick={() => void handleVisitorConfirm('LIMITED')}
+              >
+                Confirm Limited
+              </button>
+              <button
+                type="button"
+                className="wizard-danger"
+                disabled={confirmBusy}
+                onClick={() => void handleVisitorConfirm('FINISHED')}
+              >
+                Confirm Finished
+              </button>
+            </div>
+            {confirmNotice && (
+              <p className="auth-notice" role="status">
+                {confirmNotice}
+              </p>
+            )}
+          </div>
+        )}
+
+        {feed && (
+          <div className="wizard-grid-2">
+            <div>
+              <h3>Organiser update history</h3>
+              {feed.updates.length === 0 ? (
+                <p className="quiet">No availability changes logged yet.</p>
+              ) : (
+                <ul className="timeline-list">
+                  {feed.updates.map((upd) => (
+                    <li key={upd.id}>
+                      <strong>{upd.availability}</strong> ·{' '}
+                      {upd.remainingServings} servings ·{' '}
+                      <small>
+                        {upd.actorName} at{' '}
+                        {new Date(upd.createdAt).toLocaleTimeString()}
+                      </small>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div>
+              <h3>
+                Community reports (last 30m: {feed.recentVisitorSummary.total})
+              </h3>
+              <p className="quiet">
+                Available: {feed.recentVisitorSummary.available} · Limited:{' '}
+                {feed.recentVisitorSummary.limited} · Finished:{' '}
+                {feed.recentVisitorSummary.finished}
+              </p>
+              {feed.visitorReports.length === 0 ? (
+                <p className="quiet">No visitor confirmations yet.</p>
+              ) : (
+                <ul className="timeline-list">
+                  {feed.visitorReports.map((rep) => (
+                    <li key={rep.id}>
+                      <strong>{rep.availability}</strong> ·{' '}
+                      <small>
+                        {rep.reporterName} at{' '}
+                        {new Date(rep.createdAt).toLocaleTimeString()}
+                      </small>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
 
       <section className="auth-card">
         <h2>Location</h2>
