@@ -12,4 +12,6 @@ COPY --from=build --chown=node:node /workspace/apps/web/.next/static ./apps/web/
 COPY --from=build --chown=node:node /workspace/apps/web/public ./apps/web/public
 USER node
 EXPOSE 3200
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD node -e "fetch('http://localhost:3200/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "apps/web/server.js"]
