@@ -89,9 +89,8 @@ export default function Home() {
               </h2>
             </div>
             <p>
-              Foundation, authentication, event management, discovery,
-              real-time availability, and organiser/admin dashboards are active.
-              Notifications and deployment automation are next.
+              Core platform workflows are active: auth, event management,
+              discovery, live updates, dashboards, and notifications.
             </p>
           </div>
           <div className="cards">
@@ -131,7 +130,7 @@ export default function Home() {
           AnnaConnect.
         </Link>
         <p>Good food. Shared freely. Found easily.</p>
-        <span>Phase 6 · Dashboards</span>
+        <span>Phase 7 · Notifications</span>
       </footer>
     </>
   );
