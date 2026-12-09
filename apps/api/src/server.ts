@@ -3,6 +3,8 @@ import { createApp } from './app';
 import { parseEnv } from './config/env';
 import { createAuthService } from './services/auth';
 import { createPrismaAuthStore } from './services/auth-store';
+import { createDashboardService } from './services/dashboard';
+import { createPrismaDashboardStore } from './services/dashboard-store';
 import { createEventService } from './services/events';
 import { createPrismaEventStore } from './services/event-store';
 import { createDependencies } from './services/health';
@@ -37,6 +39,7 @@ const eventService = createEventService({
     },
   },
 });
+const dashboardService = createDashboardService(createPrismaDashboardStore());
 const app = createApp({
   origin: env.WEB_ORIGIN,
   health: dependencies.health,
@@ -46,6 +49,10 @@ const app = createApp({
   },
   events: {
     service: eventService,
+    jwtSecret: env.JWT_ACCESS_SECRET,
+  },
+  dashboard: {
+    service: dashboardService,
     jwtSecret: env.JWT_ACCESS_SECRET,
   },
 });
