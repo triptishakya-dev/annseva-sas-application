@@ -11,6 +11,7 @@ import {
 } from '@tanstack/react-query';
 import { isEventAvailabilityLive } from '@annaconnect/shared';
 import { fetchCurrentUser } from '@/lib/auth-client';
+import { reportEventRequest } from '@/lib/dashboard-client';
 import {
   fetchEventAvailabilityFeed,
   fetchEventById,
@@ -33,6 +34,10 @@ function EventDetailContent({ eventId }: { eventId: string }) {
   const queryClient = useQueryClient();
   const [favBusy, setFavBusy] = useState(false);
   const [confirmBusy, setConfirmBusy] = useState(false);
+  const [reportReason, setReportReason] = useState('');
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportNotice, setReportNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirmNotice, setConfirmNotice] = useState<string | null>(null);
 
@@ -123,6 +128,28 @@ function EventDetailContent({ eventId }: { eventId: string }) {
       );
     } finally {
       setConfirmBusy(false);
+    }
+  }
+
+  async function handleReportSubmit() {
+    if (!userQuery.data) {
+      setActionError('Sign in to report an issue with a listing.');
+      return;
+    }
+    setReportBusy(true);
+    setActionError(null);
+    setReportNotice(null);
+    try {
+      await reportEventRequest(ev.id, { reason: reportReason.trim() });
+      setReportReason('');
+      setReportOpen(false);
+      setReportNotice('Report submitted to moderators. Thank you.');
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to submit report.',
+      );
+    } finally {
+      setReportBusy(false);
     }
   }
 
@@ -237,7 +264,44 @@ function EventDetailContent({ eventId }: { eventId: string }) {
           >
             Open map directions ↗
           </a>
+          <button
+            type="button"
+            className="wizard-danger"
+            onClick={() => setReportOpen((prev) => !prev)}
+          >
+            {reportOpen ? 'Close report form' : 'Report issue'}
+          </button>
         </div>
+
+        {reportNotice && (
+          <p className="auth-notice" role="status">
+            {reportNotice}
+          </p>
+        )}
+
+        {reportOpen && (
+          <div className="availability-confirm-box">
+            <label>
+              <span>Describe the issue (minimum 10 characters)</span>
+              <textarea
+                rows={3}
+                value={reportReason}
+                onChange={(e) => setReportReason(e.target.value)}
+                placeholder="e.g. Location is closed or details appear inaccurate."
+              />
+            </label>
+            <div>
+              <button
+                type="button"
+                className="wizard-danger"
+                disabled={reportBusy || reportReason.trim().length < 10}
+                onClick={() => void handleReportSubmit()}
+              >
+                {reportBusy ? 'Submitting…' : 'Submit moderation report'}
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
       <section className="auth-card">
