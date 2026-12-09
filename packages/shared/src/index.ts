@@ -314,6 +314,86 @@ export const discoveredEventSchema = eventRecordSchema.extend({
 export type DiscoverEventsQuery = z.infer<typeof discoverEventsQuerySchema>;
 export type DiscoveredEvent = z.infer<typeof discoveredEventSchema>;
 
+export const updateAvailabilitySchema = z.object({
+  availability: availabilitySchema,
+  remainingServings: z.number().int().min(0).max(100_000),
+});
+
+export const visitorConfirmationSchema = z.object({
+  availability: z.enum(['AVAILABLE', 'LIMITED', 'FINISHED']),
+});
+
+export const availabilityUpdateRecordSchema = z.object({
+  id: z.string().uuid(),
+  eventId: z.string().uuid(),
+  actorId: z.string().uuid(),
+  actorName: z.string(),
+  availability: availabilitySchema,
+  remainingServings: z.number().int().nonnegative(),
+  createdAt: z.string(),
+});
+
+export const visitorReportRecordSchema = z.object({
+  id: z.string().uuid(),
+  eventId: z.string().uuid(),
+  userId: z.string().uuid(),
+  reporterName: z.string(),
+  availability: availabilitySchema,
+  createdAt: z.string(),
+});
+
+export const eventAvailabilityFeedSchema = z.object({
+  eventId: z.string().uuid(),
+  availability: availabilitySchema,
+  remainingServings: z.number().int().nonnegative(),
+  estimatedServings: z.number().int().nonnegative(),
+  availabilityUpdatedAt: z.string().nullable(),
+  isFresh: z.boolean(),
+  updates: z.array(availabilityUpdateRecordSchema),
+  visitorReports: z.array(visitorReportRecordSchema),
+  recentVisitorSummary: z.object({
+    available: z.number().int().nonnegative(),
+    limited: z.number().int().nonnegative(),
+    finished: z.number().int().nonnegative(),
+    total: z.number().int().nonnegative(),
+  }),
+});
+
+export const AVAILABILITY_SOCKET_EVENTS = {
+  joinDiscover: 'discover:join',
+  leaveDiscover: 'discover:leave',
+  joinEvent: 'event:join',
+  leaveEvent: 'event:leave',
+  availabilityUpdated: 'availability:updated',
+  visitorReportAdded: 'availability:visitor-report',
+} as const;
+
+export type UpdateAvailabilityInput = z.infer<typeof updateAvailabilitySchema>;
+export type VisitorConfirmationInput = z.infer<
+  typeof visitorConfirmationSchema
+>;
+export type AvailabilityUpdateRecord = z.infer<
+  typeof availabilityUpdateRecordSchema
+>;
+export type VisitorReportRecord = z.infer<typeof visitorReportRecordSchema>;
+export type EventAvailabilityFeed = z.infer<typeof eventAvailabilityFeedSchema>;
+
+export function isEventAvailabilityLive(options: {
+  status: EventStatus;
+  endsAt: Date;
+  updatedAt: Date | null;
+  now?: Date;
+  ttlMinutes?: number;
+}): boolean {
+  const now = options.now ?? new Date();
+  if (options.status !== 'PUBLISHED') return false;
+  if (!Number.isFinite(options.endsAt.getTime()) || options.endsAt <= now) {
+    return false;
+  }
+  if (!options.updatedAt) return false;
+  return isAvailabilityFresh(options.updatedAt, now, options.ttlMinutes);
+}
+
 export function isAvailabilityFresh(
   updatedAt: Date,
   now = new Date(),
