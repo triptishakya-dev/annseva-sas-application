@@ -17,10 +17,30 @@ import type { DashboardStore } from './dashboard-store';
 
 export class DashboardError extends AppError {}
 
+export type DashboardNotificationHooks = {
+  notifyVerificationApproved(input: {
+    organiserId: string;
+    organisationName: string;
+  }): Promise<void>;
+  notifyReportUpdated(input: {
+    reporterId: string;
+    eventId: string;
+    eventTitle: string;
+    status: string;
+  }): Promise<void>;
+  notifyEventCancelled(input: {
+    eventId: string;
+    title: string;
+  }): Promise<void>;
+};
+
 export type DashboardService = ReturnType<typeof createDashboardService>;
 
 /** Create organiser analytics, community reporting, and admin moderation service. */
-export function createDashboardService(store: DashboardStore) {
+export function createDashboardService(
+  store: DashboardStore,
+  notifications?: DashboardNotificationHooks,
+) {
   async function getOrganiserDashboard(
     userId: string,
   ): Promise<OrganiserDashboard> {
@@ -138,6 +158,14 @@ export function createDashboardService(store: DashboardStore) {
         'Verification request not found.',
       );
     }
+    if (updated.status === 'APPROVED') {
+      void notifications
+        ?.notifyVerificationApproved({
+          organiserId: updated.organiserId,
+          organisationName: updated.organiserName,
+        })
+        .catch(() => undefined);
+    }
     return updated;
   }
 
@@ -180,6 +208,22 @@ export function createDashboardService(store: DashboardStore) {
         'REPORT_NOT_FOUND',
         'Event report not found.',
       );
+    }
+    void notifications
+      ?.notifyReportUpdated({
+        reporterId: updated.reporterId,
+        eventId: updated.eventId,
+        eventTitle: updated.eventTitle,
+        status: updated.status,
+      })
+      .catch(() => undefined);
+    if (input.cancelEvent) {
+      void notifications
+        ?.notifyEventCancelled({
+          eventId: updated.eventId,
+          title: updated.eventTitle,
+        })
+        .catch(() => undefined);
     }
     return updated;
   }
