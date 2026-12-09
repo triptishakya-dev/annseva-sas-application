@@ -523,6 +523,68 @@ export type AdminUserSummary = z.infer<typeof adminUserSummarySchema>;
 export type AdminAuditLogRecord = z.infer<typeof adminAuditLogRecordSchema>;
 export type AdminOverview = z.infer<typeof adminOverviewSchema>;
 
+export const notificationTypeSchema = z.enum([
+  'NEARBY_EVENT',
+  'AVAILABILITY_CHANGED',
+  'EVENT_CANCELLED',
+  'TIMING_CHANGED',
+  'VERIFICATION_APPROVED',
+  'REPORT_UPDATED',
+]);
+export type NotificationType = z.infer<typeof notificationTypeSchema>;
+
+export const notificationRecordSchema = z.object({
+  id: z.string().uuid(),
+  userId: z.string().uuid(),
+  eventId: z.string().uuid().nullable(),
+  type: notificationTypeSchema,
+  title: z.string(),
+  body: z.string(),
+  readAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+export const notificationPreferenceSchema = z.object({
+  inApp: z.boolean(),
+  email: z.boolean(),
+  nearbyEvents: z.boolean(),
+  availabilityChanges: z.boolean(),
+  city: z.string().nullable(),
+  updatedAt: z.string(),
+});
+
+export const updateNotificationPreferenceSchema = z.object({
+  inApp: z.boolean().optional(),
+  email: z.boolean().optional(),
+  nearbyEvents: z.boolean().optional(),
+  availabilityChanges: z.boolean().optional(),
+  city: z.string().trim().max(100).nullable().optional(),
+});
+
+export const registerDeviceTokenSchema = z.object({
+  token: z.string().trim().min(10).max(512),
+  platform: z.enum(['web', 'android', 'ios']).default('web'),
+});
+
+export const deviceTokenRecordSchema = z.object({
+  id: z.string().uuid(),
+  token: z.string(),
+  platform: z.string(),
+  createdAt: z.string(),
+});
+
+export type NotificationRecord = z.infer<typeof notificationRecordSchema>;
+export type NotificationPreference = z.infer<
+  typeof notificationPreferenceSchema
+>;
+export type UpdateNotificationPreferenceInput = z.infer<
+  typeof updateNotificationPreferenceSchema
+>;
+export type RegisterDeviceTokenInput = z.infer<
+  typeof registerDeviceTokenSchema
+>;
+export type DeviceTokenRecord = z.infer<typeof deviceTokenRecordSchema>;
+
 export function isEventAvailabilityLive(options: {
   status: EventStatus;
   endsAt: Date;
