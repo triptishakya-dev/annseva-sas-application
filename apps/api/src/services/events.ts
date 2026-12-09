@@ -1,16 +1,23 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   ALLOWED_EVENT_IMAGE_MIME_TYPES,
+  isAvailabilityFresh,
+  isEventAvailabilityLive,
   MAX_EVENT_IMAGE_BYTES,
   MAX_EVENT_IMAGES,
+  type AvailabilityUpdateRecord,
   type CreateEventInput,
   type DiscoveredEvent,
   type DiscoverEventsQuery,
+  type EventAvailabilityFeed,
   type EventCategory,
   type EventImage,
   type EventRecord,
   type RoleName,
+  type UpdateAvailabilityInput,
   type UpdateEventInput,
+  type VisitorConfirmationInput,
+  type VisitorReportRecord,
 } from '@annaconnect/shared';
 import { AppError } from '../errors';
 import type {
@@ -19,6 +26,7 @@ import type {
   StoredEventImage,
   StoredEventRecord,
 } from './event-store';
+import { createNoopRealtimeHub, type RealtimeHub } from './realtime';
 import {
   detectImageMimeType,
   extensionForImageMime,
@@ -80,11 +88,13 @@ function canManageEvent(event: StoredEventRecord, actor: EventActor): boolean {
 
 export type EventService = ReturnType<typeof createEventService>;
 
-/** Create event lifecycle, menu, and private S3 image service. */
+/** Create event lifecycle, menu, availability, and private S3 image service. */
 export function createEventService(options: {
   store: EventStore;
   storage: StorageService;
+  realtime?: RealtimeHub;
 }) {
+  const realtime = options.realtime ?? createNoopRealtimeHub();
   async function findOwnedEvent(
     eventId: string,
     actor: EventActor,
@@ -261,6 +271,129 @@ export function createEventService(options: {
   async function listFavourites(actor: EventActor): Promise<DiscoveredEvent[]> {
     const rows = await options.store.listFavouriteEvents(actor.userId);
     return rows.map(toPublicDiscoveredEvent);
+  }
+
+  async function getAvailabilityFeed(
+    eventId: string,
+    actor?: EventActor,
+  ): Promise<EventAvailabilityFeed> {
+    const event = await options.store.findEventById(eventId);
+    if (!event) {
+      throw new EventError(404, 'EVENT_NOT_FOUND', 'Event not found.');
+    }
+    const isPublic =
+      event.status === 'PUBLISHED' || event.status === 'COMPLETED';
+    if (!isPublic && (!actor || !canManageEvent(event, actor))) {
+      throw new EventError(404, 'EVENT_NOT_FOUND', 'Event not found.');
+    }
+
+    const feed = await options.store.listAvailabilityFeed(eventId);
+    const now = new Date();
+    const recentVisitorSummary = {
+      available: 0,
+      limited: 0,
+      finished: 0,
+      total: 0,
+    };
+
+    for (const report of feed.visitorReports) {
+      if (!isAvailabilityFresh(new Date(report.createdAt), now)) continue;
+      recentVisitorSummary.total += 1;
+      if (report.availability === 'AVAILABLE') recentVisitorSummary.available += 1;
+      else if (report.availability === 'LIMITED') recentVisitorSummary.limited += 1;
+      else if (report.availability === 'FINISHED') recentVisitorSummary.finished += 1;
+    }
+
+    return {
+      eventId: event.id,
+      availability: event.availability,
+      remainingServings: event.remainingServings,
+      estimatedServings: event.estimatedServings,
+      availabilityUpdatedAt: event.availabilityUpdatedAt,
+      isFresh: isEventAvailabilityLive({
+        status: event.status,
+        endsAt: new Date(event.endsAt),
+        updatedAt: event.availabilityUpdatedAt
+          ? new Date(event.availabilityUpdatedAt)
+          : null,
+        now,
+      }),
+      updates: feed.updates,
+      visitorReports: feed.visitorReports,
+      recentVisitorSummary,
+    };
+  }
+
+  async function updateAvailability(
+    eventId: string,
+    actor: EventActor,
+    input: UpdateAvailabilityInput,
+  ): Promise<{ event: EventRecord; update: AvailabilityUpdateRecord }> {
+    const existing = await findOwnedEvent(eventId, actor);
+    if (input.remainingServings > existing.estimatedServings) {
+      throw new EventError(
+        400,
+        'VALIDATION_ERROR',
+        'Remaining servings cannot exceed estimated servings.',
+      );
+    }
+
+    const result = await options.store.updateAvailability({
+      eventId,
+      actorId: actor.userId,
+      availability: input.availability,
+      remainingServings: input.remainingServings,
+    });
+    if (!result) {
+      throw new EventError(404, 'EVENT_NOT_FOUND', 'Event not found.');
+    }
+
+    const publicEvent = toPublicEvent(result.event);
+    realtime.emitAvailabilityUpdated({
+      eventId: publicEvent.id,
+      availability: publicEvent.availability,
+      remainingServings: publicEvent.remainingServings,
+      availabilityUpdatedAt:
+        publicEvent.availabilityUpdatedAt ?? new Date().toISOString(),
+    });
+    return { event: publicEvent, update: result.update };
+  }
+
+  async function submitVisitorConfirmation(
+    eventId: string,
+    actor: EventActor,
+    input: VisitorConfirmationInput,
+  ): Promise<VisitorReportRecord> {
+    const event = await options.store.findEventById(eventId);
+    if (!event || event.status !== 'PUBLISHED') {
+      throw new EventError(
+        404,
+        'EVENT_NOT_FOUND',
+        'Published event not found.',
+      );
+    }
+
+    const fiveMinutesAgo = new Date(Date.now() - 5 * 60_000);
+    const recent = await options.store.findRecentVisitorReport(
+      eventId,
+      actor.userId,
+      fiveMinutesAgo,
+    );
+    if (recent) {
+      throw new EventError(
+        429,
+        'CONFIRMATION_COOLDOWN',
+        'You recently submitted a confirmation for this event. Please wait a few minutes before submitting another.',
+      );
+    }
+
+    const report = await options.store.createVisitorReport({
+      eventId,
+      userId: actor.userId,
+      availability: input.availability,
+    });
+    realtime.emitVisitorReportAdded({ eventId, report });
+    return report;
   }
 
   async function updateEvent(
@@ -542,6 +675,9 @@ export function createEventService(options: {
     createEvent,
     listMyEvents,
     getEvent,
+    getAvailabilityFeed,
+    updateAvailability,
+    submitVisitorConfirmation,
     favouriteEvent,
     unfavouriteEvent,
     listFavourites,
