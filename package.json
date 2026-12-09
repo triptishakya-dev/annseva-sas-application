@@ -11,11 +11,11 @@
     "db:generate": "pnpm --filter @annaconnect/database db:generate",
     "db:migrate": "pnpm --filter @annaconnect/database db:migrate",
     "db:seed": "pnpm --filter @annaconnect/database db:seed",
-    "services:up": "docker compose build minio && docker compose build api && docker compose up -d --no-build postgres redis minio minio-init",
+    "services:up": "docker compose build minio && docker compose build migrate && docker compose build api && docker compose up -d --no-build postgres redis minio minio-init",
     "services:down": "docker compose down",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "docker:build": "docker compose build minio && docker compose build api && docker compose build web",
+    "docker:build": "docker compose build minio && docker compose build migrate && docker compose build api && docker compose build web",
     "docker:up": "pnpm docker:build && docker compose up -d --no-build",
     "verify:http": "node scripts/verify-http.mjs"
   },
