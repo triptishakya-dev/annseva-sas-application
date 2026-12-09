@@ -12,9 +12,11 @@ import {
   createEventReportRouter,
 } from './routes/dashboard';
 import { createEventsRouter } from './routes/events';
+import { createNotificationsRouter } from './routes/notifications';
 import type { AuthService } from './services/auth';
 import type { DashboardService } from './services/dashboard';
 import type { EventService } from './services/events';
+import type { NotificationService } from './services/notifications';
 
 export function createApp(options: {
   origin: string;
@@ -30,6 +32,10 @@ export function createApp(options: {
   };
   dashboard?: {
     service: DashboardService;
+    jwtSecret: string;
+  };
+  notifications?: {
+    service: NotificationService;
     jwtSecret: string;
   };
 }) {
@@ -117,6 +123,15 @@ export function createApp(options: {
       createEventsRouter({
         service: options.events.service,
         jwtSecret: options.events.jwtSecret,
+      }),
+    );
+  }
+  if (options.notifications) {
+    app.use(
+      '/api/v1/notifications',
+      createNotificationsRouter({
+        service: options.notifications.service,
+        jwtSecret: options.notifications.jwtSecret,
       }),
     );
   }
