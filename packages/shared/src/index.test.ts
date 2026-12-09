@@ -4,9 +4,12 @@ import {
   createEventSchema,
   discoverEventsQuerySchema,
   isAvailabilityFresh,
+  isEventAvailabilityLive,
   loginSchema,
   registerSchema,
+  updateAvailabilitySchema,
   updateEventSchema,
+  visitorConfirmationSchema,
 } from './index';
 
 describe('location and availability contracts', () => {
@@ -155,6 +158,55 @@ describe('event management contracts', () => {
 
     expect(
       discoverEventsQuerySchema.safeParse({ latitude: '28.6139' }).success,
+    ).toBe(false);
+  });
+
+  it('validates availability updates, visitor confirmations, and live freshness combining status/timing', () => {
+    expect(
+      updateAvailabilitySchema.safeParse({
+        availability: 'LIMITED',
+        remainingServings: 25,
+      }).success,
+    ).toBe(true);
+    expect(
+      updateAvailabilitySchema.safeParse({
+        availability: 'AVAILABLE',
+        remainingServings: -1,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      visitorConfirmationSchema.safeParse({ availability: 'FINISHED' }).success,
+    ).toBe(true);
+    expect(
+      visitorConfirmationSchema.safeParse({ availability: 'COMPLETED' })
+        .success,
+    ).toBe(false);
+
+    const now = new Date('2026-12-20T10:00:00Z');
+    expect(
+      isEventAvailabilityLive({
+        status: 'PUBLISHED',
+        endsAt: new Date('2026-12-20T12:00:00Z'),
+        updatedAt: new Date('2026-12-20T09:45:00Z'),
+        now,
+      }),
+    ).toBe(true);
+    expect(
+      isEventAvailabilityLive({
+        status: 'CANCELLED',
+        endsAt: new Date('2026-12-20T12:00:00Z'),
+        updatedAt: new Date('2026-12-20T09:45:00Z'),
+        now,
+      }),
+    ).toBe(false);
+    expect(
+      isEventAvailabilityLive({
+        status: 'PUBLISHED',
+        endsAt: new Date('2026-12-20T09:55:00Z'),
+        updatedAt: new Date('2026-12-20T09:45:00Z'),
+        now,
+      }),
     ).toBe(false);
   });
 });
