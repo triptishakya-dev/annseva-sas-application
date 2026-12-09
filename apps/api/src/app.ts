@@ -5,9 +5,15 @@ import { rateLimit } from 'express-rate-limit';
 import { randomUUID } from 'node:crypto';
 import type { Health } from '@annaconnect/shared';
 import { AppError } from './errors';
+import { createAdminRouter } from './routes/admin';
 import { createAuthRouter } from './routes/auth';
+import {
+  createDashboardRouter,
+  createEventReportRouter,
+} from './routes/dashboard';
 import { createEventsRouter } from './routes/events';
 import type { AuthService } from './services/auth';
+import type { DashboardService } from './services/dashboard';
 import type { EventService } from './services/events';
 
 export function createApp(options: {
@@ -20,6 +26,10 @@ export function createApp(options: {
   };
   events?: {
     service: EventService;
+    jwtSecret: string;
+  };
+  dashboard?: {
+    service: DashboardService;
     jwtSecret: string;
   };
 }) {
@@ -75,6 +85,29 @@ export function createApp(options: {
       createAuthRouter({
         service: options.auth.service,
         jwtSecret: options.auth.jwtSecret,
+      }),
+    );
+  }
+  if (options.dashboard) {
+    app.use(
+      '/api/v1/events',
+      createEventReportRouter({
+        service: options.dashboard.service,
+        jwtSecret: options.dashboard.jwtSecret,
+      }),
+    );
+    app.use(
+      '/api/v1/dashboard',
+      createDashboardRouter({
+        service: options.dashboard.service,
+        jwtSecret: options.dashboard.jwtSecret,
+      }),
+    );
+    app.use(
+      '/api/v1/admin',
+      createAdminRouter({
+        service: options.dashboard.service,
+        jwtSecret: options.dashboard.jwtSecret,
       }),
     );
   }
