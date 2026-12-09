@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { database, Prisma } from '@annaconnect/database';
 import type {
+  AvailabilityUpdateRecord,
   Diet,
   DiscoverEventsQuery,
   EventCategory,
@@ -9,6 +10,7 @@ import type {
   EventRecord,
   EventStatus,
   VerificationStatus,
+  VisitorReportRecord,
 } from '@annaconnect/shared';
 
 export type StoredEventImage = EventImage & {
@@ -98,6 +100,29 @@ export interface EventStore {
   removeFavourite(eventId: string, userId: string): Promise<number>;
   listFavouriteEvents(userId: string): Promise<DiscoveredStoredEvent[]>;
   recordEventView(eventId: string, viewerHash: string): Promise<void>;
+  updateAvailability(input: {
+    eventId: string;
+    actorId: string;
+    availability: 'AVAILABLE' | 'LIMITED' | 'FINISHED' | 'COMPLETED';
+    remainingServings: number;
+  }): Promise<{
+    event: StoredEventRecord;
+    update: AvailabilityUpdateRecord;
+  } | null>;
+  findRecentVisitorReport(
+    eventId: string,
+    userId: string,
+    since: Date,
+  ): Promise<{ createdAt: Date } | null>;
+  createVisitorReport(input: {
+    eventId: string;
+    userId: string;
+    availability: 'AVAILABLE' | 'LIMITED' | 'FINISHED';
+  }): Promise<VisitorReportRecord>;
+  listAvailabilityFeed(eventId: string): Promise<{
+    updates: AvailabilityUpdateRecord[];
+    visitorReports: VisitorReportRecord[];
+  }>;
   updateEvent(
     eventId: string,
     input: UpdateEventStoreInput,
@@ -550,6 +575,126 @@ export function createPrismaEventStore(): EventStore {
         create: { eventId, viewerHash, day },
         update: {},
       });
+    },
+
+    async updateAvailability(input) {
+      return database.$transaction(async (tx) => {
+        const existing = await tx.event.findUnique({
+          where: { id: input.eventId },
+          select: { id: true },
+        });
+        if (!existing) return null;
+
+        const now = new Date();
+        const updatedEvent = await tx.event.update({
+          where: { id: input.eventId },
+          data: {
+            availability: input.availability,
+            remainingServings: input.remainingServings,
+            availabilityUpdatedAt: now,
+          },
+          include: eventInclude,
+        });
+
+        const log = await tx.eventAvailabilityUpdate.create({
+          data: {
+            eventId: input.eventId,
+            actorId: input.actorId,
+            availability: input.availability,
+            remainingServings: input.remainingServings,
+          },
+          include: {
+            actor: { include: { profile: true } },
+          },
+        });
+
+        const coordsMap = await fetchCoordinatesMap(tx, [input.eventId]);
+        return {
+          event: mapEventRow(
+            updatedEvent,
+            coordsMap.get(input.eventId) ?? { latitude: 0, longitude: 0 },
+          ),
+          update: {
+            id: log.id,
+            eventId: log.eventId,
+            actorId: log.actorId,
+            actorName: log.actor.profile?.displayName ?? 'Organiser',
+            availability: log.availability,
+            remainingServings: log.remainingServings,
+            createdAt: log.createdAt.toISOString(),
+          },
+        };
+      });
+    },
+
+    async findRecentVisitorReport(eventId, userId, since) {
+      return database.eventVisitorReport.findFirst({
+        where: {
+          eventId,
+          userId,
+          createdAt: { gte: since },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true },
+      });
+    },
+
+    async createVisitorReport(input) {
+      const row = await database.eventVisitorReport.create({
+        data: {
+          eventId: input.eventId,
+          userId: input.userId,
+          availability: input.availability,
+        },
+        include: {
+          user: { include: { profile: true } },
+        },
+      });
+      return {
+        id: row.id,
+        eventId: row.eventId,
+        userId: row.userId,
+        reporterName: row.user.profile?.displayName ?? 'Community visitor',
+        availability: row.availability,
+        createdAt: row.createdAt.toISOString(),
+      };
+    },
+
+    async listAvailabilityFeed(eventId) {
+      const [updates, reports] = await Promise.all([
+        database.eventAvailabilityUpdate.findMany({
+          where: { eventId },
+          orderBy: { createdAt: 'desc' },
+          take: 20,
+          include: { actor: { include: { profile: true } } },
+        }),
+        database.eventVisitorReport.findMany({
+          where: { eventId },
+          orderBy: { createdAt: 'desc' },
+          take: 20,
+          include: { user: { include: { profile: true } } },
+        }),
+      ]);
+
+      return {
+        updates: updates.map((u) => ({
+          id: u.id,
+          eventId: u.eventId,
+          actorId: u.actorId,
+          actorName: u.actor.profile?.displayName ?? 'Organiser',
+          availability: u.availability,
+          remainingServings: u.remainingServings,
+          createdAt: u.createdAt.toISOString(),
+        })),
+        visitorReports: reports.map((r) => ({
+          id: r.id,
+          eventId: r.eventId,
+          userId: r.userId,
+          reporterName: r.user.profile?.displayName ?? 'Community visitor',
+          availability: r.availability,
+          createdAt: r.createdAt.toISOString(),
+        })),
+      };
     },
 
     async updateEvent(eventId, input) {
