@@ -2,7 +2,7 @@
 
 A community platform for discovering Bhandaras, Langars, and free community meals.
 
-> **Current status — Phase 1 Foundation:** This repository implements the core monorepo runtime, infrastructure health/readiness checks, database schema and migrations, idempotent demo fixtures, shared Zod contracts, and local container orchestration. Authentication, event CRUD, food discovery/maps, dashboards, uploads, notifications, and production deployment hardening are intentionally unimplemented and scheduled for Phases 2–9.
+> **Status — Phases 1–9 Implemented:** AnnaConnect is a complete full-stack platform with monorepo infrastructure, PostgreSQL/PostGIS migrations & seeds, JWT/refresh-rotation RBAC auth, 3-step event creation & private S3 photo uploads, PostGIS radius discovery with Leaflet maps, Socket.IO real-time availability, organiser/admin moderation dashboards, BullMQ + email notifications, security/E2E test suites, CI/CD, Kubernetes TLS manifests, and Prometheus/Grafana monitoring.
 
 ---
 
@@ -195,17 +195,17 @@ pnpm verify:http
 
 ---
 
-## Development Roadmap
+## Development Roadmap (Phases 1–9 Completed)
 
-1. **Foundation (Completed & Verified)**: Monorepo workspace, schema, SQL migrations, fixtures, health endpoints, Compose stack, and verification checks.
-2. **Authentication**: Password hashing, token rotation/revocation, RBAC (`USER`, `ORGANISER`, `ADMIN`), and protected routes.
-3. **Event Management**: Validated creation wizard, drafts, publishing, menus, and secure S3 image uploads.
-4. **Discovery**: Parameterized PostGIS radius search, filters, Leaflet map, and event detail views.
-5. **Real-Time Availability**: Organiser history, Socket.IO updates, visitor confirmations, and 30-minute freshness policy.
-6. **Dashboards**: Authorisation-tested organiser and admin moderation/verification workflows and analytics.
-7. **Notifications**: Preferences, in-app notifications, email adapters, and BullMQ background jobs.
-8. **Security & E2E Testing**: End-to-end and security verification of implemented workflows.
-9. **Production Deployment**: CI/CD, Kubernetes manifests, TLS ingress, Prometheus/Grafana monitoring, and container hardening.
+1. **Foundation**: Monorepo workspace, 21-entity PostGIS schema, SQL migrations, fixtures, health endpoints, Compose, and verification checks.
+2. **Authentication**: Scrypt password hashing, JWT + refresh-token rotation/revocation, RBAC (`USER`, `ORGANISER`, `ADMIN`), BFF httpOnly cookies, and protected routes.
+3. **Event Management**: 3-step creation/edit wizard, drafts, publishing, cancellation, food menus, and magic-byte-validated private S3 image uploads.
+4. **Discovery**: Parameterized PostGIS `ST_DWithin`/`ST_Distance` radius search, filters, interactive Leaflet map, event detail pages, favourites, and daily view tracking.
+5. **Real-Time Availability**: Organiser update timeline, Socket.IO rooms (`discover`, `event:<id>`), community visitor confirmations, and 30-minute live freshness checks.
+6. **Dashboards**: Organiser analytics & verification submissions (`/dashboard`) and Admin moderation/verification/user-suspension console with `AdminAuditLog` (`/admin`).
+7. **Notifications**: Preferences, in-app inbox (`/notifications`), device tokens, console/webhook email adapters, and Redis-backed BullMQ background jobs.
+8. **Security & E2E Testing**: API security regression suite, Web BFF CSRF/proxy tests, and full HTTP + Socket.IO E2E workflow tests.
+9. **Production Deployment**: GitHub Actions CI, hardened multi-stage containers, Kubernetes manifests, TLS Ingress, HPA, and Prometheus `/metrics` + Grafana monitoring.
 
 ---
 
