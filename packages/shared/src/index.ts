@@ -378,6 +378,151 @@ export type AvailabilityUpdateRecord = z.infer<
 export type VisitorReportRecord = z.infer<typeof visitorReportRecordSchema>;
 export type EventAvailabilityFeed = z.infer<typeof eventAvailabilityFeedSchema>;
 
+export const reportStatusSchema = z.enum(['OPEN', 'RESOLVED', 'DISMISSED']);
+export type ReportStatus = z.infer<typeof reportStatusSchema>;
+
+export const createEventReportSchema = z.object({
+  reason: z.string().trim().min(10).max(1000),
+});
+
+export const submitVerificationSchema = z.object({
+  evidenceNote: z.string().trim().min(5).max(500),
+});
+
+export const reviewVerificationSchema = z.object({
+  status: z.enum(['APPROVED', 'REJECTED']),
+  reviewNote: z.string().trim().max(500).optional(),
+});
+
+export const moderateReportSchema = z.object({
+  status: z.enum(['RESOLVED', 'DISMISSED']),
+  resolution: z.string().trim().min(5).max(1000),
+  cancelEvent: z.boolean().default(false),
+});
+
+export const updateUserStatusSchema = z.object({
+  status: z.enum(['ACTIVE', 'SUSPENDED']),
+});
+
+export const organiserEventMetricSchema = z.object({
+  id: z.string().uuid(),
+  title: z.string(),
+  status: eventStatusSchema,
+  availability: availabilitySchema,
+  city: z.string(),
+  startsAt: z.string(),
+  endsAt: z.string(),
+  estimatedServings: z.number().int().nonnegative(),
+  remainingServings: z.number().int().nonnegative(),
+  viewsCount: z.number().int().nonnegative(),
+  favouritesCount: z.number().int().nonnegative(),
+  availabilityUpdatesCount: z.number().int().nonnegative(),
+  visitorReportsCount: z.number().int().nonnegative(),
+  openReportsCount: z.number().int().nonnegative(),
+});
+
+export const organiserVerificationRecordSchema = z.object({
+  id: z.string().uuid(),
+  organiserId: z.string().uuid(),
+  organiserName: z.string(),
+  organiserEmail: z.string().email(),
+  status: verificationStatusSchema,
+  evidenceKey: z.string(),
+  reviewNote: z.string().nullable(),
+  reviewedAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+export const organiserDashboardSchema = z.object({
+  organiser: z.object({
+    id: z.string().uuid(),
+    organisationName: z.string(),
+    verifiedAt: z.string().nullable(),
+  }),
+  latestVerification: organiserVerificationRecordSchema.nullable(),
+  totals: z.object({
+    totalEvents: z.number().int().nonnegative(),
+    draftEvents: z.number().int().nonnegative(),
+    publishedEvents: z.number().int().nonnegative(),
+    cancelledEvents: z.number().int().nonnegative(),
+    completedEvents: z.number().int().nonnegative(),
+    totalViews: z.number().int().nonnegative(),
+    totalFavourites: z.number().int().nonnegative(),
+    totalAvailabilityUpdates: z.number().int().nonnegative(),
+    totalVisitorReports: z.number().int().nonnegative(),
+    activeRemainingServings: z.number().int().nonnegative(),
+  }),
+  events: z.array(organiserEventMetricSchema),
+});
+
+export const eventReportRecordSchema = z.object({
+  id: z.string().uuid(),
+  eventId: z.string().uuid(),
+  eventTitle: z.string(),
+  eventCity: z.string(),
+  eventStatus: eventStatusSchema,
+  reporterId: z.string().uuid(),
+  reporterName: z.string(),
+  reason: z.string(),
+  status: reportStatusSchema,
+  resolution: z.string().nullable(),
+  resolvedAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+export const adminUserSummarySchema = z.object({
+  id: z.string().uuid(),
+  email: z.string().email(),
+  displayName: z.string(),
+  status: z.enum(['ACTIVE', 'SUSPENDED']),
+  roles: z.array(roleSchema),
+  organisationName: z.string().nullable(),
+  organiserVerified: z.boolean(),
+  createdAt: z.string(),
+});
+
+export const adminAuditLogRecordSchema = z.object({
+  id: z.string().uuid(),
+  actorId: z.string().uuid(),
+  actorEmail: z.string().email(),
+  action: z.string(),
+  entityType: z.string(),
+  entityId: z.string().uuid(),
+  metadata: z.record(z.unknown()),
+  createdAt: z.string(),
+});
+
+export const adminOverviewSchema = z.object({
+  totals: z.object({
+    totalUsers: z.number().int().nonnegative(),
+    activeUsers: z.number().int().nonnegative(),
+    suspendedUsers: z.number().int().nonnegative(),
+    totalOrganisers: z.number().int().nonnegative(),
+    verifiedOrganisers: z.number().int().nonnegative(),
+    pendingVerifications: z.number().int().nonnegative(),
+    totalEvents: z.number().int().nonnegative(),
+    publishedEvents: z.number().int().nonnegative(),
+    openReports: z.number().int().nonnegative(),
+    totalViews: z.number().int().nonnegative(),
+    totalFavourites: z.number().int().nonnegative(),
+  }),
+  recentAuditLogs: z.array(adminAuditLogRecordSchema),
+});
+
+export type CreateEventReportInput = z.infer<typeof createEventReportSchema>;
+export type SubmitVerificationInput = z.infer<typeof submitVerificationSchema>;
+export type ReviewVerificationInput = z.infer<typeof reviewVerificationSchema>;
+export type ModerateReportInput = z.infer<typeof moderateReportSchema>;
+export type UpdateUserStatusInput = z.infer<typeof updateUserStatusSchema>;
+export type OrganiserDashboard = z.infer<typeof organiserDashboardSchema>;
+export type OrganiserVerificationRecord = z.infer<
+  typeof organiserVerificationRecordSchema
+>;
+export type EventReportRecord = z.infer<typeof eventReportRecordSchema>;
+export type AdminUserSummary = z.infer<typeof adminUserSummarySchema>;
+export type AdminAuditLogRecord = z.infer<typeof adminAuditLogRecordSchema>;
+export type AdminOverview = z.infer<typeof adminOverviewSchema>;
+
 export function isEventAvailabilityLive(options: {
   status: EventStatus;
   endsAt: Date;
