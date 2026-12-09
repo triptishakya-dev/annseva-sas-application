@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: annaconnect-api
+  namespace: annaconnect
+  labels:
+    app: annaconnect-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: annaconnect-api
+  template:
+    metadata:
+      labels:
+        app: annaconnect-api
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/metrics"
+        prometheus.io/port: "4200"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: api
+          image: ghcr.io/triptishakya-dev/annaconnect-api:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 4200
+          envFrom:
+            - configMapRef:
+                name: annaconnect-config
+            - secretRef:
+                name: annaconnect-secrets
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          livenessProbe:
+            httpGet:
+              path: /api/v1/health/live
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health/ready
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 15
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: annaconnect-api
+  namespace: annaconnect
+  labels:
+    app: annaconnect-api
+spec:
+  type: ClusterIP
+  selector:
+    app: annaconnect-api
+  ports:
+    - name: http
+      port: 4200
+      targetPort: http
