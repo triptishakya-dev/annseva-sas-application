@@ -89,8 +89,8 @@ export default function Home() {
               </h2>
             </div>
             <p>
-              Foundation, authentication, event management, and PostGIS
-              discovery are active. Live updates and dashboards are next.
+              Foundation, authentication, event management, discovery, and
+              real-time availability are active. Dashboards and alerts are next.
             </p>
           </div>
           <div className="cards">
@@ -130,7 +130,7 @@ export default function Home() {
           AnnaConnect.
         </Link>
         <p>Good food. Shared freely. Found easily.</p>
-        <span>Phase 4 · Discovery</span>
+        <span>Phase 5 · Real-Time Availability</span>
       </footer>
     </>
   );
