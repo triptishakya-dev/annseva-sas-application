@@ -16,11 +16,17 @@ import { createNotificationsRouter } from './routes/notifications';
 import type { AuthService } from './services/auth';
 import type { DashboardService } from './services/dashboard';
 import type { EventService } from './services/events';
+import {
+  createMetricsRegistry,
+  isMetricsAuthorized,
+} from './services/metrics';
 import type { NotificationService } from './services/notifications';
 
 export function createApp(options: {
   origin: string;
   health: () => Promise<Health>;
+  trustProxy?: string;
+  metricsToken?: string;
   auth?: {
     service: AuthService;
     jwtSecret: string;
@@ -40,9 +46,39 @@ export function createApp(options: {
   };
 }) {
   const app = express();
+  const metrics = createMetricsRegistry();
   app.disable('x-powered-by');
+  if (options.trustProxy) {
+    const hops = Number(options.trustProxy);
+    app.set(
+      'trust proxy',
+      Number.isInteger(hops) && hops >= 0 ? hops : options.trustProxy,
+    );
+  }
+  app.use(metrics.middleware);
   app.use(helmet());
-  app.use(cors({ origin: options.origin, credentials: true }));
+  app.get('/metrics', (req, res) => {
+    if (!isMetricsAuthorized(req.headers.authorization, options.metricsToken)) {
+      res.status(401).json({
+        error: { code: 'UNAUTHORIZED', message: 'Metrics authorization required.' },
+      });
+      return;
+    }
+    res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+    res.status(200).send(metrics.renderPrometheusText());
+  });
+  app.use(
+    cors({
+      origin(requestOrigin, callback) {
+        if (!requestOrigin || requestOrigin === options.origin) {
+          callback(null, requestOrigin ?? options.origin);
+          return;
+        }
+        callback(null, false);
+      },
+      credentials: true,
+    }),
+  );
   app.use((_req, res, next) => {
     res.locals.requestId = randomUUID();
     res.setHeader('X-Request-Id', res.locals.requestId);
