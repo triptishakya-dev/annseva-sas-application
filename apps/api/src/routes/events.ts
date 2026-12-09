@@ -4,7 +4,9 @@ import {
   createEventSchema,
   discoverEventsQuerySchema,
   MAX_EVENT_IMAGE_BYTES,
+  updateAvailabilitySchema,
   updateEventSchema,
+  visitorConfirmationSchema,
 } from '@annaconnect/shared';
 import { z } from 'zod';
 import {
@@ -127,6 +129,51 @@ export function createEventsRouter(options: {
     const result = await options.service.unfavouriteEvent(eventId, auth);
     res.status(200).json({
       data: result,
+      requestId: res.locals.requestId,
+    });
+  });
+
+  router.get('/:id/availability', optionalAuth, async (req, res) => {
+    const eventId = parseUuidParam(req.params.id, 'event id');
+    const auth = res.locals.auth as AuthContext | undefined;
+    const feed = await options.service.getAvailabilityFeed(eventId, auth);
+    res.status(200).json({
+      data: feed,
+      requestId: res.locals.requestId,
+    });
+  });
+
+  router.post(
+    '/:id/availability',
+    requireAuth,
+    requireOrganiser,
+    async (req, res) => {
+      const eventId = parseUuidParam(req.params.id, 'event id');
+      const auth = res.locals.auth as AuthContext;
+      const input = parseBody(updateAvailabilitySchema, req.body);
+      const result = await options.service.updateAvailability(
+        eventId,
+        auth,
+        input,
+      );
+      res.status(200).json({
+        data: result,
+        requestId: res.locals.requestId,
+      });
+    },
+  );
+
+  router.post('/:id/confirmations', requireAuth, async (req, res) => {
+    const eventId = parseUuidParam(req.params.id, 'event id');
+    const auth = res.locals.auth as AuthContext;
+    const input = parseBody(visitorConfirmationSchema, req.body);
+    const report = await options.service.submitVisitorConfirmation(
+      eventId,
+      auth,
+      input,
+    );
+    res.status(201).json({
+      data: { report },
       requestId: res.locals.requestId,
     });
   });
