@@ -8,11 +8,13 @@ import {
   isEventAvailabilityLive,
   loginSchema,
   moderateReportSchema,
+  registerDeviceTokenSchema,
   registerSchema,
   reviewVerificationSchema,
   submitVerificationSchema,
   updateAvailabilitySchema,
   updateEventSchema,
+  updateNotificationPreferenceSchema,
   updateUserStatusSchema,
   visitorConfirmationSchema,
 } from './index';
@@ -249,5 +251,28 @@ describe('event management contracts', () => {
     expect(
       updateUserStatusSchema.safeParse({ status: 'SUSPENDED' }).success,
     ).toBe(true);
+  });
+
+  it('validates Phase 7 notification preference and device token payloads', () => {
+    const pref = updateNotificationPreferenceSchema.safeParse({
+      inApp: true,
+      email: true,
+      nearbyEvents: true,
+      city: ' New Delhi ',
+    });
+    expect(pref.success).toBe(true);
+    if (pref.success) {
+      expect(pref.data.city).toBe('New Delhi');
+    }
+
+    expect(
+      registerDeviceTokenSchema.safeParse({
+        token: 'web-push-subscription-token-12345',
+        platform: 'web',
+      }).success,
+    ).toBe(true);
+    expect(
+      registerDeviceTokenSchema.safeParse({ token: 'short' }).success,
+    ).toBe(false);
   });
 });
