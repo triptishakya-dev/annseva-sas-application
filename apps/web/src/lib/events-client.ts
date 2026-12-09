@@ -1,11 +1,16 @@
 import type {
+  AvailabilityUpdateRecord,
   CreateEventInput,
   DiscoveredEvent,
   DiscoverEventsQuery,
+  EventAvailabilityFeed,
   EventCategory,
   EventImage,
   EventRecord,
+  UpdateAvailabilityInput,
   UpdateEventInput,
+  VisitorConfirmationInput,
+  VisitorReportRecord,
 } from '@annaconnect/shared';
 
 function normalizeEventImageUrl(eventId: string, imageId: string): string {
@@ -93,6 +98,44 @@ export async function setEventFavouriteRequest(
     method: favourite ? 'POST' : 'DELETE',
   });
   return readApiResponse<{ isFavourited: boolean; favouriteCount: number }>(res);
+}
+
+export async function fetchEventAvailabilityFeed(
+  eventId: string,
+): Promise<EventAvailabilityFeed> {
+  const res = await fetch(`/api/events/${eventId}/availability`, {
+    cache: 'no-store',
+  });
+  return readApiResponse<EventAvailabilityFeed>(res);
+}
+
+export async function updateEventAvailabilityRequest(
+  eventId: string,
+  input: UpdateAvailabilityInput,
+): Promise<{ event: EventRecord; update: AvailabilityUpdateRecord }> {
+  const res = await fetch(`/api/events/${eventId}/availability`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  const data = await readApiResponse<{
+    event: EventRecord;
+    update: AvailabilityUpdateRecord;
+  }>(res);
+  return { ...data, event: mapEventForWeb(data.event) };
+}
+
+export async function submitVisitorConfirmationRequest(
+  eventId: string,
+  input: VisitorConfirmationInput,
+): Promise<VisitorReportRecord> {
+  const res = await fetch(`/api/events/${eventId}/confirmations`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  const data = await readApiResponse<{ report: VisitorReportRecord }>(res);
+  return data.report;
 }
 
 export async function createEventRequest(
