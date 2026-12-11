@@ -2,7 +2,8 @@ import type { Metadata } from 'next';
 import './globals.css';
 export const metadata: Metadata = {
   title: 'AnnaConnect | A place at the table',
-  description: 'Community-powered free food discovery. Phase 1 foundation.',
+  description:
+    'Good food is a right we all deserve. Find free community meals, Bhandaras, and Langars near you.',
 };
 export default function RootLayout({
   children,
