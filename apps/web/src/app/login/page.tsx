@@ -7,11 +7,11 @@ export default function LoginPage() {
     <main className="status-page auth-page">
       <Link href="/">← Back to AnnaConnect</Link>
       <p className="eyebrow">
-        <span /> PHASE 2 / AUTHENTICATION
+        <span /> A PLACE WHERE YOU BELONG
       </p>
       <h1>Sign in.</h1>
       <p className="auth-lead">
-        Access your AnnaConnect profile and role permissions.
+        Welcome back. A good meal and a caring community are never far away.
       </p>
       <Suspense fallback={<p>Loading sign-in form…</p>}>
         <AuthForm mode="login" />
