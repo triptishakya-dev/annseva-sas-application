@@ -33,7 +33,8 @@ export const registerSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['organisationName'],
-        message: 'Organisation name is required when registering as an organiser.',
+        message:
+          'Organisation name is required when registering as an organiser.',
       });
     }
   });
@@ -156,7 +157,11 @@ export const createEventSchema = z
   .superRefine((data, ctx) => {
     const startMs = Date.parse(data.startsAt);
     const endMs = Date.parse(data.endsAt);
-    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+    if (
+      !Number.isFinite(startMs) ||
+      !Number.isFinite(endMs) ||
+      endMs <= startMs
+    ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['endsAt'],
@@ -300,7 +305,8 @@ export const discoverEventsQuerySchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['latitude'],
-        message: 'Latitude and longitude must both be provided for radius search.',
+        message:
+          'Latitude and longitude must both be provided for radius search.',
       });
     }
   });
@@ -609,3 +615,31 @@ export function isAvailabilityFresh(
   const age = now.getTime() - updatedAt.getTime();
   return Number.isFinite(age) && age >= 0 && age <= ttlMinutes * 60_000;
 }
+
+export const communityReviewInputSchema = z
+  .object({
+    rating: z.number().int().min(1).max(5),
+    comment: z
+      .string()
+      .trim()
+      .min(10, 'Please write at least 10 characters.')
+      .max(1000),
+  })
+  .strict();
+export const communityReviewSchema = z.object({
+  id: z.string().uuid(),
+  author: z.string(),
+  rating: z.number().int().min(1).max(5),
+  comment: z.string(),
+  createdAt: z.string(),
+});
+export const communityReviewsResponseSchema = z.object({
+  reviews: z.array(communityReviewSchema),
+  total: z.number().int().nonnegative(),
+  averageRating: z.number().nullable(),
+});
+export type CommunityReview = z.infer<typeof communityReviewSchema>;
+export type CommunityReviewInput = z.infer<typeof communityReviewInputSchema>;
+export type CommunityReviewsResponse = z.infer<
+  typeof communityReviewsResponseSchema
+>;
