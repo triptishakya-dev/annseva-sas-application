@@ -9,7 +9,7 @@ export default function OrganiserDashboardPage() {
         <Link href="/events/manage">Manage events →</Link>
       </div>
       <p className="eyebrow">
-        <span /> PHASE 6 / ORGANISER ANALYTICS
+        <span /> YOUR KINDNESS, IN ACTION
       </p>
       <h1>Organiser dashboard.</h1>
       <p className="auth-lead">
