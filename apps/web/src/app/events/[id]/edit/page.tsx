@@ -23,7 +23,7 @@ export default function EditEventPage({
         <Link href="/events/new">+ Host new event</Link>
       </div>
       <p className="eyebrow">
-        <span /> PHASE 3 / EDIT EVENT
+        <span /> A LITTLE CARE IN EVERY DETAIL
       </p>
       <h1>Update event.</h1>
       <p className="auth-lead">
