@@ -7,11 +7,11 @@ export default function RegisterPage() {
     <main className="status-page auth-page">
       <Link href="/">← Back to AnnaConnect</Link>
       <p className="eyebrow">
-        <span /> PHASE 2 / AUTHENTICATION
+        <span /> A PLACE WHERE YOU BELONG
       </p>
       <h1>Join AnnaConnect.</h1>
       <p className="auth-lead">
-        Create a community member or organiser account.
+        Find a meal, share what you can, and be part of a community that cares.
       </p>
       <Suspense fallback={<p>Loading registration form…</p>}>
         <AuthForm mode="register" />
