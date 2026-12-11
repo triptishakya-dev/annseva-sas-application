@@ -6,11 +6,11 @@ export default function AccountPage() {
     <main className="status-page auth-page">
       <Link href="/">← Back to AnnaConnect</Link>
       <p className="eyebrow">
-        <span /> PHASE 2 / ACCOUNT & RBAC
+        <span /> YOUR PLACE IN THE COMMUNITY
       </p>
       <h1>Your account.</h1>
       <p className="auth-lead">
-        Session authenticated via httpOnly cookies and refresh-token rotation.
+        Your profile, your shared meals, and your connection to the community.
       </p>
       <AccountPanel />
     </main>
