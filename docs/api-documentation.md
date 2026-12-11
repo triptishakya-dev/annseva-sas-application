@@ -8,11 +8,11 @@ Correlation header: `X-Request-Id`
 
 ## Health & Observability
 
-| Endpoint | Auth | Purpose |
-| --- | --- | --- |
-| `GET /api/v1/health/live` | Public | Process liveness (`200`) |
-| `GET /api/v1/health/ready` | Public | Checks PostGIS, Redis `PING`, and S3 `HeadBucket` (`200` / `503`) |
-| `GET /metrics` | Optional `METRICS_TOKEN` Bearer | Prometheus exposition metrics (`http_requests_total`, duration histogram, uptime, RSS) |
+| Endpoint                   | Auth                            | Purpose                                                                                |
+| -------------------------- | ------------------------------- | -------------------------------------------------------------------------------------- |
+| `GET /api/v1/health/live`  | Public                          | Process liveness (`200`)                                                               |
+| `GET /api/v1/health/ready` | Public                          | Checks PostGIS, Redis `PING`, and S3 `HeadBucket` (`200` / `503`)                      |
+| `GET /metrics`             | Optional `METRICS_TOKEN` Bearer | Prometheus exposition metrics (`http_requests_total`, duration histogram, uptime, RSS) |
 
 Web health endpoints: `GET /health` (Next.js liveness) and `GET /api/health` (server-side API readiness proxy).
 
@@ -65,3 +65,15 @@ Web health endpoints: `GET /health` (Next.js liveness) and `GET /api/health` (se
 - `POST /notifications/:id/read` & `POST /notifications/read-all` — Mark alert(s) read.
 - `GET /notifications/preferences` & `PATCH /notifications/preferences` — Manage `inApp`, `email`, `nearbyEvents`, `availabilityChanges`, and `city`.
 - `GET /notifications/devices`, `POST /notifications/devices`, `DELETE /notifications/devices/:id` — Manage push device tokens.
+
+## Community reviews
+
+- `GET /api/v1/reviews`: public list of the 12 most recent reviews from active members, with `total` and `averageRating` across all active-member reviews. Public records contain only the profile display name, rating, comment, ID, and creation date.
+- `GET /api/v1/reviews/mine`: authenticated member's review, or `null`.
+- `POST /api/v1/reviews`: authenticated, active members submit `{ "rating": 5, "comment": "A welcoming community experience." }`. Rating must be an integer from 1–5; trimmed comments must have 10–1000 characters. A unique user constraint means subsequent submissions update the member's existing review. The server derives the author from the authenticated account.
+
+The frontend proxies these through `/api/reviews` and `/api/reviews/mine`, using the existing cookie session and same-origin checks. Run `pnpm db:migrate` when updating an existing checkout.
+
+With the local web/API/services running, verify database persistence and web authentication/CSRF using `pnpm --filter @annaconnect/api exec dotenv -e ../../.env -- tsx ../../scripts/verify-community-reviews.ts`. The check creates and removes a temporary fictional account and review.
+
+The homepage food gallery includes credited Unsplash inspiration photos and up to six photos from publicly discoverable meal listings. Organisers add their own photos through the existing event creation/edit wizard; draft/private photos are not included.
