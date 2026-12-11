@@ -81,6 +81,7 @@ model User {
   devices               DeviceToken[]
   auditLogs             AdminAuditLog[]
   refreshTokens         RefreshToken[]
+  communityReview       CommunityReview?
 
   @@map("users")
 }
@@ -386,4 +387,18 @@ model RefreshToken {
   @@index([userId, familyId])
   @@index([expiresAt])
   @@map("refresh_tokens")
+}
+
+
+model CommunityReview {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @unique @db.Uuid
+  rating    Int
+  comment   String   @db.VarChar(1000)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@map("community_reviews")
 }
