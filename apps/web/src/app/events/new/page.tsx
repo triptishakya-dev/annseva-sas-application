@@ -9,7 +9,7 @@ export default function NewEventPage() {
         <Link href="/events/manage">My events →</Link>
       </div>
       <p className="eyebrow">
-        <span /> PHASE 3 / EVENT MANAGEMENT
+        <span /> MAKE ROOM FOR ONE MORE
       </p>
       <h1>Host a meal.</h1>
       <p className="auth-lead">
