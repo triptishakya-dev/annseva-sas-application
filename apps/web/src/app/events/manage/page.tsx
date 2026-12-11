@@ -9,7 +9,7 @@ export default function ManageEventsPage() {
         <Link href="/account">Account →</Link>
       </div>
       <p className="eyebrow">
-        <span /> PHASE 3 / ORGANISER EVENTS
+        <span /> THE MEALS YOU MAKE POSSIBLE
       </p>
       <h1>Manage events.</h1>
       <p className="auth-lead">
