@@ -12,14 +12,13 @@ import {
   createEventReportRouter,
 } from './routes/dashboard';
 import { createEventsRouter } from './routes/events';
+import { createReviewsRouter } from './routes/reviews';
+import type { ReviewService } from './services/reviews';
 import { createNotificationsRouter } from './routes/notifications';
 import type { AuthService } from './services/auth';
 import type { DashboardService } from './services/dashboard';
 import type { EventService } from './services/events';
-import {
-  createMetricsRegistry,
-  isMetricsAuthorized,
-} from './services/metrics';
+import { createMetricsRegistry, isMetricsAuthorized } from './services/metrics';
 import type { NotificationService } from './services/notifications';
 
 export function createApp(options: {
@@ -40,6 +39,7 @@ export function createApp(options: {
     service: DashboardService;
     jwtSecret: string;
   };
+  reviews?: { service: ReviewService; jwtSecret: string };
   notifications?: {
     service: NotificationService;
     jwtSecret: string;
@@ -60,7 +60,10 @@ export function createApp(options: {
   app.get('/metrics', (req, res) => {
     if (!isMetricsAuthorized(req.headers.authorization, options.metricsToken)) {
       res.status(401).json({
-        error: { code: 'UNAUTHORIZED', message: 'Metrics authorization required.' },
+        error: {
+          code: 'UNAUTHORIZED',
+          message: 'Metrics authorization required.',
+        },
       });
       return;
     }
@@ -161,6 +164,9 @@ export function createApp(options: {
         jwtSecret: options.events.jwtSecret,
       }),
     );
+  }
+  if (options.reviews) {
+    app.use('/api/v1/reviews', createReviewsRouter(options.reviews));
   }
   if (options.notifications) {
     app.use(
