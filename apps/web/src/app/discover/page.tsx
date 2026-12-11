@@ -20,7 +20,7 @@ export default function DiscoverPage() {
       </header>
       <main className="status-page discover-page">
         <p className="eyebrow">
-          <span /> PHASE 4 / FOOD DISCOVERY
+          <span /> A GOOD MEAL IS CLOSER THAN YOU THINK
         </p>
         <h1>Find free meals nearby.</h1>
         <p className="auth-lead">
