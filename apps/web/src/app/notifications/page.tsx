@@ -9,7 +9,7 @@ export default function NotificationsPage() {
         <Link href="/account">Account →</Link>
       </div>
       <p className="eyebrow">
-        <span /> PHASE 7 / NOTIFICATIONS
+        <span /> STAY CLOSE TO YOUR COMMUNITY
       </p>
       <h1>Alerts & preferences.</h1>
       <p className="auth-lead">
