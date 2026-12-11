@@ -1,5 +1,7 @@
 import { createServer } from 'node:http';
 import { createApp } from './app';
+import { createReviewService } from './services/reviews';
+import { createPrismaReviewStore } from './services/review-store';
 import { parseEnv } from './config/env';
 import { createAuthService } from './services/auth';
 import { createPrismaAuthStore } from './services/auth-store';
@@ -93,6 +95,10 @@ const app = createApp({
   },
   dashboard: {
     service: dashboardService,
+    jwtSecret: env.JWT_ACCESS_SECRET,
+  },
+  reviews: {
+    service: createReviewService(createPrismaReviewStore()),
     jwtSecret: env.JWT_ACCESS_SECRET,
   },
   notifications: {
