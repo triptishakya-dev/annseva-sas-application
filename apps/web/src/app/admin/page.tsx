@@ -9,7 +9,7 @@ export default function AdminDashboardPage() {
         <Link href="/account">Account →</Link>
       </div>
       <p className="eyebrow">
-        <span /> PHASE 6 / ADMIN MODERATION
+        <span /> CARING FOR OUR COMMUNITY
       </p>
       <h1>Admin moderation console.</h1>
       <p className="auth-lead">
